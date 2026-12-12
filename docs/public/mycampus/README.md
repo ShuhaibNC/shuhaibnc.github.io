@@ -2,7 +2,7 @@
 
 A browser port of the [MyCampus Android app](https://github.com/ShuhaibNC/MyCampus),
 a direct client for the CEV Etlab student API
-(https://api.students.etlab.app/api/v1, institute `cev`). Served at
+(https://api2.students.etlab.app/api/v1, institute `cev`). Served at
 https://shuhaibnc.github.io/mycampus/ as a standalone static app: `index.html`,
 `styles.css`, `app.js`, `data.js`. No build step, no npm, no external CDN or
 fonts. Relative asset paths inside the folder; only the shared site assets

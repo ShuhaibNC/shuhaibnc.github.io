@@ -20,6 +20,11 @@
   var LIVE_TOKEN_KEY = 'mycampus-live-token';
   var liveMode = false;
   var liveToken = null;
+  /* Live profile photo: the photo endpoint needs the Bearer token,
+   * so the site fetches it once per session as a blob and shows it
+   * as an object URL (an <img> cannot send the header itself). */
+  var livePhotoUrl = null;
+  var livePhotoLoading = false;
   var liveCache = {};
   /* Extra live data from the new Etlab-API routes. Every entry starts
    * null/empty: a missing or failed fetch falls back to demo data. */
@@ -298,7 +303,7 @@
   var DEMO_FOOT = 'MyCampus Web 1.0 · Demo mode, sample data, nothing is sent anywhere · Sign in for live data from the Etlab student API · ';
   var LIVE_FOOT = 'MyCampus Web 1.0 · Live data from the Etlab student API via the MyCampus Worker · Signing out clears your session · ';
   var DEMO_ABOUT = 'MyCampus Web 1.0 is a browser port of the MyCampus Android app, a direct client for the CEV Etlab student API. This web version runs in demo mode with sample data; sign in for live data from the student API through the MyCampus Worker. Source: ';
-  var LIVE_ABOUT = 'MyCampus Web 1.0 is a browser port of the MyCampus Android app, a direct client for the CEV Etlab student API. You are signed in to the student API through the MyCampus Worker, which logs in to api.students.etlab.app for you; your password was sent only to the Worker and is not stored. Source: ';
+  var LIVE_ABOUT = 'MyCampus Web 1.0 is a browser port of the MyCampus Android app, a direct client for the CEV Etlab student API. You are signed in to the student API through the MyCampus Worker, which logs in to api2.students.etlab.app for you; your password was sent only to the Worker and is not stored. Source: ';
 
   /* Swap every "Demo" badge for "Live" (and back), plus footer/About copy. */
   function setModeBadge(live) {
@@ -339,6 +344,7 @@
   function enterDemo(name) {
     liveMode = false;
     liveToken = null;
+    clearLivePhoto();
     liveCache = {};
     liveExtra = freshLiveExtra();
     liveSemesters = null;
@@ -391,6 +397,33 @@
   function safeLiveFetch(path) {
     if (!liveMode || !liveToken) return Promise.resolve(null);
     return liveFetch(path).catch(function () { return null; });
+  }
+
+  function clearLivePhoto() {
+    if (livePhotoUrl) {
+      try { URL.revokeObjectURL(livePhotoUrl); } catch (e) {}
+      livePhotoUrl = null;
+    }
+    livePhotoLoading = false;
+  }
+
+  /* Fetch the profile photo once per session through the Worker
+   * (GET /api/profile/photo, session token in the header) and show
+   * it as a blob URL. Any failure leaves the initials in place. */
+  function loadLivePhoto() {
+    if (!liveMode || !liveToken || livePhotoUrl || livePhotoLoading) return;
+    livePhotoLoading = true;
+    fetch(WORKER_URL + '/api/profile/photo', {
+      headers: { Authorization: 'Bearer ' + liveToken }
+    }).then(function (res) {
+      if (!res.ok) throw new Error('photo unavailable');
+      return res.blob();
+    }).then(function (blob) {
+      livePhotoLoading = false;
+      if (!liveMode || !blob || !blob.size) return;
+      livePhotoUrl = URL.createObjectURL(blob);
+      renderProfile();
+    }).catch(function () { livePhotoLoading = false; });
   }
 
   function rowsFromAttendance(att) {
@@ -737,6 +770,7 @@
   function signOutToLogin(msg) {
     liveMode = false;
     liveToken = null;
+    clearLivePhoto();
     liveCache = {};
     liveExtra = freshLiveExtra();
     liveSemesters = null;
@@ -1829,10 +1863,11 @@
   function renderProfile() {
     var p = D.PROFILE;
     var av = $('profileAvatar');
-    if (liveMode && p.photoUrl) {
-      av.innerHTML = '<img src="' + esc(p.photoUrl) + '" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;">';
+    if (liveMode && livePhotoUrl) {
+      av.innerHTML = '<img src="' + esc(livePhotoUrl) + '" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;">';
     } else {
       av.textContent = initials(displayName);
+      if (liveMode) loadLivePhoto();
     }
     $('profileName').textContent = displayName;
     $('profileSub').textContent = p.course + ' · ' + displaySemester() + ' · Roll ' + p.roll;
