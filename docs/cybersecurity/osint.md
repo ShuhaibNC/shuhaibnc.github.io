@@ -15,7 +15,7 @@ Use any tool or website at your own risk, I'm not responsible for any of your ac
 - [Sherlock](https://github.com/sherlock-project/sherlock)
 - [KnowEm](http://knowem.com/)
 - [Namecheckr](https://www.namecheckr.com/)
-- [UserSearch](https://usersearch.org/)
+- [UserSearch](https://usersearch.com/) - Username, email and phone research with integrated premium OSINT data; some username checks need no account, while full access requires an account and premium data is paid.
 - [ThatsThem](https://thatsthem.com/)
 - [CheckUsernames](http://checkusernames.com/)
 - [Instant Username](https://instantusername.com/)
