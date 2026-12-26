@@ -33,69 +33,11 @@
   margin: 0;
   color: var(--vp-c-text-2);
 }
-/* Moved cards: procedural stonevine card (stone-card.js), engraved text */
+/* Moved cards: resources moved, greyed out, no card link */
 .VPFeature:has(a[href*="www.shnc.workers.dev"]) {
-  position: relative;
-  overflow: hidden;
-  border: none;
-  background: #141414;
-  border-radius: 14px;
-  aspect-ratio: 1310 / 750;
-  transition: transform .3s, filter .3s;
+  filter: grayscale(1);
+  opacity: 0.65;
 }
 .VPFeature:has(a[href*="www.shnc.workers.dev"]):hover {
-  border-color: transparent;
-  transform: translateY(-4px);
-}
-.VPFeature:has(a[href*="www.shnc.workers.dev"]) .stone-bg {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.VPFeature:has(a[href*="www.shnc.workers.dev"]) .stone-bg svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  filter: grayscale(.85) contrast(.82) brightness(.88);
-}
-.VPFeature:has(a[href*="www.shnc.workers.dev"]) .stone-bg .emblem {
-  transition: filter .4s;
-}
-.VPFeature:has(a[href*="www.shnc.workers.dev"]):hover .stone-bg .emblem {
-  filter: brightness(1.35) drop-shadow(0 0 10px rgba(185,196,168,.35));
-}
-.VPFeature:has(a[href*="www.shnc.workers.dev"]) .icon {
-  display: none;
-}
-.VPFeature:has(a[href*="www.shnc.workers.dev"]) .box {
-  position: relative;
-  z-index: 1;
-  text-align: center;
-  padding-top: 34px;
-}
-.VPFeature:has(a[href*="www.shnc.workers.dev"]) .title {
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 21px;
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  color: #9d968d;
-  text-shadow: 0 -1px 1px rgba(0,0,0,.9), 0 1px 1px rgba(255,255,255,.14), 0 2px 8px rgba(0,0,0,.8);
-}
-.VPFeature:has(a[href*="www.shnc.workers.dev"]) .details {
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 13.5px;
-  letter-spacing: .04em;
-  color: #7e786f;
-  text-shadow: 0 -1px 1px rgba(0,0,0,.9), 0 1px 1px rgba(255,255,255,.1), 0 2px 8px rgba(0,0,0,.85);
-}
-.VPFeature:has(a[href*="www.shnc.workers.dev"]) .details a {
-  color: #a8b39a;
-  text-decoration: none;
-  border-bottom: 1px dotted rgba(168,179,154,.55);
-}
-.VPFeature:has(a[href*="www.shnc.workers.dev"]) .details a:hover {
-  color: #c9d4b8;
-}
-@media (prefers-reduced-motion: reduce) {
-  .VPFeature:has(a[href*="www.shnc.workers.dev"]) { transition: none; }
+  border-color: var(--vp-c-divider);
 }
