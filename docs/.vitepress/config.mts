@@ -65,9 +65,6 @@ export default defineConfig({
       {
         text: 'Sections',
         items: [
-          { text: '🧑🏻‍💻 Programming', link: '/coding',
-           },
-          { text: '🌠 Science', link: '/science' },
           { text: '🎬 Movies', link: '/movies' },
           { text: '📝 Notes', link: '/notes'},
         ]

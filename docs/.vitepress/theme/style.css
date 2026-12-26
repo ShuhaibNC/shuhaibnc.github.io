@@ -33,11 +33,37 @@
   margin: 0;
   color: var(--vp-c-text-2);
 }
-/* Cybersecurity card: resources moved, greyed out, no card link */
+/* Moved cards: greyed out with vines grown over them, no card link */
 .VPFeature:has(a[href*="www.shnc.workers.dev"]) {
   filter: grayscale(1);
   opacity: 0.65;
 }
 .VPFeature:has(a[href*="www.shnc.workers.dev"]):hover {
   border-color: var(--vp-c-divider);
+}
+
+.VPFeature:has(a[href*="www.shnc.workers.dev"]) {
+  position: relative;
+  overflow: hidden;
+}
+.VPFeature:has(a[href*="www.shnc.workers.dev"])::before,
+.VPFeature:has(a[href*="www.shnc.workers.dev"])::after {
+  content: "";
+  position: absolute;
+  width: 130px;
+  height: 130px;
+  pointer-events: none;
+  opacity: 0.85;
+  background-repeat: no-repeat;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M2 98 C20 70 12 45 34 28 C50 16 72 14 98 4' fill='none' stroke='%234a7c3a' stroke-width='2.5'/%3E%3Cpath d='M18 72 C6 70 2 60 4 50 C14 52 20 60 18 72Z' fill='%235da24a'/%3E%3Cpath d='M30 42 C20 34 20 24 26 16 C34 24 36 34 30 42Z' fill='%234a8c3f'/%3E%3Cpath d='M56 22 C50 12 54 4 62 0 C66 10 64 18 56 22Z' fill='%235da24a'/%3E%3Cpath d='M82 12 C80 4 86 -2 94 0 C92 8 88 12 82 12Z' fill='%234a8c3f'/%3E%3C/svg%3E");
+}
+.VPFeature:has(a[href*="www.shnc.workers.dev"])::before {
+  left: -18px;
+  bottom: -18px;
+}
+.VPFeature:has(a[href*="www.shnc.workers.dev"])::after {
+  right: -18px;
+  top: -18px;
+  transform: rotate(180deg);
 }
