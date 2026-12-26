@@ -93,7 +93,7 @@
     ].map(leaf).join('');
 
     host.innerHTML =
-      '<svg viewBox="69 165 1310 750" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
+      '<svg viewBox="69 165 1310 750" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">'
       + '<defs>'
       + '<radialGradient id="' + id + 'bg"><stop offset="0" stop-color="#363436"/><stop offset="1" stop-color="#1b1b1c"/></radialGradient>'
       + '<linearGradient id="' + id + 'leaf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#646c5d"/><stop offset="1" stop-color="#353c31"/></linearGradient>'

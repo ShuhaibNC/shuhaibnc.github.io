@@ -39,7 +39,8 @@
   overflow: hidden;
   border: none;
   background: #141414;
-  min-height: 200px;
+  border-radius: 14px;
+  aspect-ratio: 1310 / 750;
   transition: transform .3s, filter .3s;
 }
 .VPFeature:has(a[href*="www.shnc.workers.dev"]):hover {
