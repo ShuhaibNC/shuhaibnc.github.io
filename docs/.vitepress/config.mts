@@ -65,69 +65,6 @@ export default defineConfig({
       {
         text: 'Sections',
         items: [
-          { text: '🔐 Cyber Security', link: '/cybersecurity',
-            items: [
-
-              
-      {
-        text: 'Writeups',
-        link: '/cybersecurity/writeups'
-      },
-  
-    
-      {
-        text: 'Foundations',
-        items: [
-          { text:'Linux Distro', link : '/cybersecurity/linuxdistro'},
-          { text: 'Useful Linux Commands', link: '/cybersecurity/linuxcommands' },
-          { text: 'Shell Upgrade and Stabilization', link: '/cybersecurity/shellupgrade' },
-          { text: 'Google Dork', link: '/cybersecurity/googledork' },
-          { text: 'Search Engines', link: '/cybersecurity/cyberengines' },
-          { text: 'OSINT King', link: '/cybersecurity/osint' },
-        ]
-      },
-      {
-        text: 'Learning & Practice',
-        items: [
-          { text: 'CTF Starter Pack Full', link: '/cybersecurity/ctfstarter' },
-          { text: 'Best CTF Websites', link: '/cybersecurity/cyberskills' },
-          { text: 'Practice Pentesting', link: '/cybersecurity/pentesting' },
-          { text: 'Platforms to Learn Cybersecurity', link: '/cybersecurity/platforms' },
-          { text: 'TryHackMe Rooms', link: '/cybersecurity/tryhackme' }
-        ]
-      },
-      {
-        text: 'Tools & Resources',
-        items: [
-          { text: 'All Tools', link: '/cybersecurity/tools' },
-          { text: 'Forensic Tools', link: '/cybersecurity/forensic'},
-          { text: 'Defensive Security Tools', link: '/cybersecurity/defensive'},
-          { text: 'Hackers Resources', link: '/cybersecurity/hackersres' },
-          { text: 'Ethical Hacking Learning Resources', link: '/cybersecurity/learningresources' },
-          { text:'Useful Wireshark Filters', link : '/cybersecurity/wireshark'},
-          { text:'Cybersecurity Hardwares', link : '/cybersecurity/hardware'},
-          { text:'Top Cybersecurity GitHub Projects', link : '/cybersecurity/githubprojects'},
-        ]
-      },
-      {
-        text: 'Advanced Topics',
-        items: [
-          { text: 'Malware Analysis', link: '/cybersecurity/malware' },
-          { text: 'Privacy Guides', link: '/cybersecurity/privacy' }
-        ]
-      },
-      {
-        text: 'Career',
-        items: [
-          { text: 'Cybersecurity Certifications', link: '/cybersecurity/certificate' },
-          { text: 'Roles and Domains', link: '/cybersecurity/domainroles' }
-        ]
-      }
-    
-  
-],
-          collapsed: true
-           },
           { text: '🧑🏻‍💻 Programming', link: '/coding',
            },
           { text: '🌠 Science', link: '/science' },
