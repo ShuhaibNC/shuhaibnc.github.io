@@ -33,45 +33,25 @@
   margin: 0;
   color: var(--vp-c-text-2);
 }
-/* Moved cards: abandoned for a long time, grey, moss and vines grown over */
+/* Moved cards: weathered stonevine card image, exactly as reference */
 .VPFeature:has(a[href*="www.shnc.workers.dev"]) {
   position: relative;
   overflow: hidden;
-  filter: grayscale(0.85) sepia(0.25) brightness(0.82);
-  opacity: 0.78;
-  background:
-    radial-gradient(ellipse 90px 46px at 8% 96%, rgba(74,124,58,0.55), transparent 70%),
-    radial-gradient(ellipse 70px 40px at 88% 4%, rgba(74,124,58,0.5), transparent 70%),
-    radial-gradient(ellipse 55px 34px at 96% 88%, rgba(58,102,46,0.45), transparent 70%),
-    radial-gradient(ellipse 48px 30px at 4% 10%, rgba(58,102,46,0.4), transparent 70%),
-    radial-gradient(ellipse 120px 60px at 50% 108%, rgba(66,112,52,0.35), transparent 70%),
-    var(--vp-c-bg-soft);
+  border: none;
+  background: url("/vine-card.jpg") center / cover no-repeat;
+  min-height: 190px;
 }
 .VPFeature:has(a[href*="www.shnc.workers.dev"]):hover {
-  border-color: var(--vp-c-divider);
+  border-color: transparent;
+}
+.VPFeature:has(a[href*="www.shnc.workers.dev"]) .icon {
+  display: none;
 }
 .VPFeature:has(a[href*="www.shnc.workers.dev"]) .title,
 .VPFeature:has(a[href*="www.shnc.workers.dev"]) .details {
-  opacity: 0.75;
+  color: #e8e8e8;
+  text-shadow: 0 1px 6px rgba(0,0,0,0.95), 0 0 18px rgba(0,0,0,0.85);
 }
-.VPFeature:has(a[href*="www.shnc.workers.dev"])::before,
-.VPFeature:has(a[href*="www.shnc.workers.dev"])::after {
-  content: "";
-  position: absolute;
-  width: 190px;
-  height: 190px;
-  pointer-events: none;
-  opacity: 0.95;
-  background-repeat: no-repeat;
-  background-size: contain;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cpath d='M2 98 C20 70 12 45 34 28 C50 16 72 14 98 4' fill='none' stroke='%233d6630' stroke-width='2.5'/%3E%3Cpath d='M10 88 C26 84 38 88 52 80' fill='none' stroke='%234a7c3a' stroke-width='1.6'/%3E%3Cpath d='M24 52 C34 44 46 44 58 36' fill='none' stroke='%234a7c3a' stroke-width='1.6'/%3E%3Cpath d='M18 72 C6 70 2 60 4 50 C14 52 20 60 18 72Z' fill='%235da24a'/%3E%3Cpath d='M30 42 C20 34 20 24 26 16 C34 24 36 34 30 42Z' fill='%234a8c3f'/%3E%3Cpath d='M56 22 C50 12 54 4 62 0 C66 10 64 18 56 22Z' fill='%235da24a'/%3E%3Cpath d='M82 12 C80 4 86 -2 94 0 C92 8 88 12 82 12Z' fill='%234a8c3f'/%3E%3Cpath d='M44 84 C38 76 40 68 46 64 C50 72 50 80 44 84Z' fill='%235da24a'/%3E%3Cpath d='M52 40 C58 34 66 34 72 38 C66 44 58 45 52 40Z' fill='%234a8c3f'/%3E%3Ccircle cx='14' cy='90' r='7' fill='%234a7c3a' opacity='0.55'/%3E%3Ccircle cx='26' cy='94' r='5' fill='%233d6630' opacity='0.5'/%3E%3Ccircle cx='6' cy='80' r='5' fill='%235da24a' opacity='0.45'/%3E%3C/svg%3E");
-}
-.VPFeature:has(a[href*="www.shnc.workers.dev"])::before {
-  left: -24px;
-  bottom: -24px;
-}
-.VPFeature:has(a[href*="www.shnc.workers.dev"])::after {
-  right: -24px;
-  top: -24px;
-  transform: rotate(180deg);
+.VPFeature:has(a[href*="www.shnc.workers.dev"]) .details a {
+  color: #cfd8c8;
 }
