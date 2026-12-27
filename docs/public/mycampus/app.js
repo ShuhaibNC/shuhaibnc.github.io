@@ -16,7 +16,7 @@
    * today: nothing is sent anywhere. HTTP is refused except localhost.
    * The Worker logs in to the Etlab student API for the visitor; the
    * token is kept in sessionStorage and cleared on sign out. */
-  var WORKER_URL = 'https://mycampus-worker.shuhaib.workers.dev';
+  var WORKER_URL = 'https://mycampus-worker.shnc.workers.dev';
   var LIVE_TOKEN_KEY = 'mycampus-live-token';
   var liveMode = false;
   var liveToken = null;
