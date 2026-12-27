@@ -191,19 +191,6 @@ h1, h2, h3 { line-height: 1.3; margin: 0; }
 p { margin: 0; }
 .hidden { display: none !important; }
 .muted { color: var(--vp-c-text-2); font-size: 14px; }
-.demo-tag {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--vp-c-brand-soft);
-  color: var(--vp-c-brand-1);
-  font-size: 12px;
-  font-weight: 700;
-}
-.live-tag {
-  background: rgba(34, 197, 94, 0.16);
-  color: #16a34a;
-}
 .login-error {
   margin-top: 12px;
   padding: 10px 12px;
@@ -587,17 +574,6 @@ main {
 }
 .field .input-wrap .field-icon svg { display: block; width: 18px; height: 18px; }
 .field .input-wrap input { padding-left: 40px; }
-.demo-notice {
-  border: 1px solid var(--vp-c-border);
-  border-left: 4px solid var(--vp-c-brand-1);
-  border-radius: 10px;
-  background: var(--vp-c-bg-soft);
-  padding: 12px 14px;
-  font-size: 14px;
-  color: var(--vp-c-text-2);
-  line-height: 1.55;
-}
-.demo-notice strong { color: var(--vp-c-text-1); }
 .login-links { display: flex; gap: 16px; justify-content: center; font-size: 14px; flex-wrap: wrap; }
 
 /* ---------- Home ---------- */

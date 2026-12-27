@@ -4,28 +4,31 @@ A browser port of the [MyCampus Android app](https://github.com/ShuhaibNC/MyCamp
 a direct client for the CEV Etlab student API
 (https://api2.students.etlab.app/api/v1, institute `cev`). Served at
 https://shuhaibnc.github.io/mycampus/ as a standalone static app: `index.html`,
-`styles.css`, `app.js`, `data.js`. No build step, no npm, no external CDN or
-fonts. Relative asset paths inside the folder; only the shared site assets
+`styles.css`, `app.js`. No build step, no npm, no external CDN or fonts.
+Relative asset paths inside the folder; only the shared site assets
 `/theme-init.js` and `/icon.png` are absolute.
 
-## Demo mode: read this first
+## Live only: read this first
 
-A browser **cannot call the student API** directly (no CORS), and no
-credentials are ever sent to any proxy. So this web version runs on
-**sample data only** and says so on the login screen and in the UI. The
-login form takes any name (or the "Explore demo" button) and opens the
-demo; nothing is typed, stored or sent anywhere except a session-only flag
-(`sessionStorage`) remembering that the demo was opened. **Live login
-works through the Cloudflare Worker once it is deployed** (see Live mode
-below).
+There is no sample-data mode. Sign in with your CEV Etlab username and
+password and every section loads your real data from the student API.
+A browser cannot call the student API directly (no CORS), so login and
+data go through the MyCampus Cloudflare Worker (below), which logs in
+server-side. Your password is sent only to that Worker, used once
+inside the login handler, and never stored or logged. The session
+token lives in `sessionStorage` only and is cleared on sign out.
+
+Any section the student API does not return (or a route that fails)
+shows an honest empty state. Nothing is filled in locally: no invented
+attendance, fees, notices, exams, assignments or grades. The only
+built-in reference data in `app.js` is the official KTU MCA 2020-scheme
+paper names (used to label a subject code when the API sends no name),
+period times, day names and the portal attendance-status colours.
+
+A failed login says so plainly: invalid username/password, or that the
+server could not be reached. There is no fallback sign-in.
 
 ## Live mode (Cloudflare Worker)
-
-The demo above is the default because a browser cannot call the student
-API directly. Live login is possible through a small backend that does
-the login server-side — POST `/login` `{username, password}` +
-`X-Institute-ID: cev`, Bearer token after (verified live 2026-11-14: the
-user's portal credentials work on the JSON API):
 
 - **Worker project:** `~/workspace/mycampus-worker/`. A single
   Cloudflare Worker (`src/index.js`, no framework) logs in to the
@@ -39,74 +42,61 @@ user's portal credentials work on the JSON API):
   login, cookie jar, HTML parsers) was removed in the full conversion
   (2026-11-14); the portal Worker source is backed up at
   `~/workspace/mycampus-worker-backup-portal-20261114`.
+- **Deployed at** `https://mycampus-worker.shnc.workers.dev`, set as
+  the `WORKER_URL` constant at the top of `app.js`.
 - **Sessions are stateless:** the API Bearer token (+ the student's
   semester from login) is encrypted with AES-GCM under a `WORKER_SECRET`
   secret and returned as an opaque token (12h expiry). Nothing is stored
   on the server. Credentials are used once, inside the login handler,
   and never stored or logged. A failed login fails honestly with the
-  API's own error — there is no fallback.
+  API's own error.
 - **CORS is allow-listed** to `https://shuhaibnc.github.io` (plus
   `http://localhost:*` for local dev). `/api/login` is throttled per IP.
   A 401/403 from the student API becomes `401 {error:
   'SESSION_EXPIRED'}` on data routes, and the site shows the login
   screen with "Session expired. Please sign in again."
-- **Enabling it:** deploy the Worker (see its README: `wrangler login`,
-  `wrangler secret put WORKER_SECRET`, `wrangler deploy`), then set the
-  `WORKER_URL` constant at the top of `app.js` to the deployed Worker
-  URL (HTTPS only). The login form then signs in to the real student
-  API: the token lives in `sessionStorage` only, a green **Live** badge
-  replaces **Demo** in the UI, and sign-out clears the token. With
-  `WORKER_URL` empty (the shipped default) the app stays in demo mode
-  exactly as described above.
-- **Timetable is month-based now:** the API returns per-day entries for
+- **Semesters come from the API:** the login response carries the
+  student's semester record id and name, and `/api/semesters` drives
+  the semester pickers. The record id (e.g. 97) is never shown as a
+  semester number, and no semester list is invented locally.
+- **Timetable is month-based:** the API returns per-day entries for
   a month (`/timetablenew?month=YYYY-MM`), so the Timetable tab renders
-  a week view from cached months (with prev/next week navigation) instead
-  of the old CSV week grid. The Home "today's classes" card uses the
-  same month data. The dashboard has no attendance key, so the Home
-  attendance ring keeps coming from `/attendancebysubject`.
+  a week view from cached months (with prev/next week navigation).
+  The Home "today's classes" card uses the same month data. The
+  dashboard has no attendance key, so the Home attendance ring keeps
+  coming from `/attendancebysubject`.
 - **Profile shows everything:** the Profile tab renders all fields from
   `/profile` (student details, contact, academic, attendance summary,
   bank details, portfolio sections, features), with bank + portfolio
   folded in from `/profile/bank` and `/profile/portfolio`. Missing
   values show a dash; nothing is invented. Read-only display only.
 
-## What is verified vs demo
+## Empty states and honesty rules
 
-Verified against the live portal (see the Android repo history):
-
-- Student: SHUHAIB N C, roll 26M018, MCA Semester 3, College of Engineering
-  Vadakara (CEV), KTU MCA 2020 scheme.
-- Sem 3 overall attendance about 95% (checked 2026-09-26). The Sem 3
-  per-subject hours in `data.js` average to about 95%.
-- Sem 1, Series Exam 1: 20MCA105 Advanced Data Structures, 23/30
-  (checked 2026-10-24). Only that one row is shown; other Sem 1 subjects
-  were not published in that sample.
-- Sem 3 series exams are empty from the student API: "No sessional exams yet".
-
-Deliberately left blank or demo:
-
-- Date of birth, admission number and university registration number are
-  not verified, so Profile shows a dash for them in demo (live, they come
-  from `/profile`).
-- Teacher names are not shown in demo (Theory/Lab tags instead); live,
-  they come from `/subjects` and the timetable entries.
-- Sem 1/2/4 attendance figures and the Sem 3 timetable are plausible demo
-  data built from the real subject lists in `Etlab.java`; the monthly
-  October 2026 grid is generated deterministically (seeded) from that
-  timetable, with Sundays and 2 Oct (Gandhi Jayanti) as holidays.
-- Blank-cell rule (from Android b24): a cell with no visible text can never
-  read as Absent. Empty cells are N/A (grey) or Holiday (light), never red.
+- Series results, university results, notices, fees, exams and
+  assignments appear only when the student API publishes them;
+  otherwise the tab says nothing is published yet.
+- Teacher names come from `/subjects` and the timetable entries;
+  when the API sends none, only the Theory/Lab tag is shown.
+- Blank-cell rule (from Android b24): a cell with no visible text can
+  never read as Absent. Empty cells are N/A (grey) or Holiday (light),
+  never red.
+- The Home calendar uses `/api/calendar`; if that returns nothing it
+  is built only from the live monthly attendance grid plus Sundays.
 
 ## Features
 
-All five Android tabs, as one single-page app: Home (greeting, attendance
-ring, today's classes, subject chart, weekly Mon-Sun strip with tap-a-day
-period detail, quick actions), Attendance (semester picker 1-8, per-subject
-rows with below-75% flags, October monthly grid with portal legend),
-Timetable (week view from the month-based API, Periods 1-7, prev/next week),
-Results (semester picker, series groups, honest empty state for Sem 3),
-Profile (photo or initials avatar, all profile fields grouped, Appearance,
-About, Sign out). Top nav tabs on desktop, bottom tab bar under 720px.
+Home (greeting, attendance ring, today's classes, subject chart,
+weekly Mon-Sun strip with tap-a-day period detail, due-soon alerts,
+latest notices, calendar, quick actions), Attendance (semester picker
+from the API, per-subject rows with below-75% flags, monthly day-wise
+grid with portal legend), Timetable (week view from the month-based
+API, Periods 1-7, prev/next week), Results (semester picker, series
+groups, university results, honest empty states), Notices (searchable,
+circulars merged in), Fees (summary, instalments, receipts), Exams,
+Assignments (with evaluations), Profile (photo or initials avatar, all
+profile fields grouped, Appearance, About, Sign out). Top nav tabs on
+desktop, bottom tab bar under 720px.
 
 ## Themes
 

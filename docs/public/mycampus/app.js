@@ -1,24 +1,144 @@
 /* MyCampus Web: app logic. Plain JS, no build step.
- * Demo mode by default: nothing is sent anywhere, nothing is stored
- * except a session flag and the visitor's own theme choices
- * (localStorage). Set WORKER_URL below to the deployed Cloudflare
- * Worker URL to enable live login; credentials then go only to
- * that Worker, and the session token lives in sessionStorage. */
+ * Live only: sign in with CEV Etlab credentials, which go only to
+ * the MyCampus Worker below; the session token lives in
+ * sessionStorage and is cleared on sign out. Theme choices are kept
+ * in localStorage. Sections the student API does not return show
+ * honest empty states; nothing is filled in locally. */
 'use strict';
 
 (function () {
-  var D = MC_DATA;
   var $ = function (id) { return document.getElementById(id); };
 
-  /* ---- live mode (Cloudflare Worker) ----
-   * Set WORKER_URL to the deployed Worker URL (https://...) to enable
-   * real login. While it is '' the app is demo-only, exactly as
-   * today: nothing is sent anywhere. HTTP is refused except localhost.
-   * The Worker logs in to the Etlab student API for the visitor; the
-   * token is kept in sessionStorage and cleared on sign out. */
+  /* ---- reference constants (not student data) ----
+   * Official KTU MCA 2020-scheme paper names, used only to label a
+   * subject code when the student API sends no name of its own.
+   * Status colours match the portal legend. */
+  var SUBJECTS = {
+    1: [
+      { code: '20MCA101', name: 'Mathematical Foundations for Computing' },
+      { code: '20MCA103', name: 'Digital Fundamentals & Computer Architecture' },
+      { code: '20MCA105', name: 'Advanced Data Structures' },
+      { code: '20MCA107', name: 'Advanced Software Engineering' },
+      { code: '20MCA131', name: 'Programming Lab' },
+      { code: '20MCA133', name: 'Web Programming Lab' },
+      { code: '20MCA135', name: 'Data Structures Lab' },
+      { code: '20MCANC1', name: 'Entrepreneurship & Innovations in Technology' }
+    ],
+    2: [
+      { code: '20MCA102', name: 'Advanced Database Management Systems' },
+      { code: '20MCA104', name: 'Advanced Computer Networks' },
+      { code: '20MCA132', name: 'Object Oriented Programming Lab' },
+      { code: '20MCA134', name: 'Advanced DBMS Lab' },
+      { code: '20MCA136', name: 'Networking & System Administration Lab' },
+      { code: '20MCA188', name: 'Artificial Intelligence' },
+      { code: '20MCA168', name: 'Virtualisation and Containers' },
+      { code: '20MCANC2', name: 'Industrial Readiness Training' }
+    ],
+    3: [
+      { code: '20MCA201', name: 'Data Science & Machine Learning' },
+      { code: '20MCA203', name: 'Design & Analysis of Algorithms' },
+      { code: '20MCA241', name: 'Data Science Lab' },
+      { code: '20MCA243', name: 'Mobile Application Development Lab' },
+      { code: '20MCA245', name: 'Mini Project' },
+      { code: '20MCA263', name: 'Cyber Security & Cryptography' },
+      { code: '20MCANC3', name: 'Domain Expertise Workshops' }
+    ],
+    4: [
+      { code: '20MCA242', name: 'Comprehensive Viva' },
+      { code: '20MCA244', name: 'Seminar' },
+      { code: '20MCA246', name: 'Main Project' }
+    ]
+  };
+  function subjectName(code) {
+    for (var sem in SUBJECTS) {
+      var list = SUBJECTS[sem];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].code === code) return list[i].name;
+      }
+    }
+    return code;
+  }
+  var PERIOD_TIMES = [
+    '09:00 - 10:00', '10:00 - 11:00', '11:15 - 12:15', '12:15 - 13:15',
+    '14:00 - 15:00', '15:00 - 16:00', '16:00 - 17:00'
+  ];
+  var DAY_NAMES = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+  var DAY_LABELS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  var STATUS_COLORS = {
+    P: '#4CAF50', A: '#F44336', L: '#FFEB3B', N: '#9E9E9E',
+    H: '#E0E0E0', D: '#3F51B5', O: '#E91E63', S: '#FF9800', V: '#F48FB1'
+  };
+  var STATUS_WORDS = {
+    P: 'Present', A: 'Absent', L: 'Leave', N: 'N/A', H: 'Holiday',
+    D: 'Duty Leave', O: 'On Duty', S: 'Suspension', V: 'Special Leave'
+  };
+  function slotTypeFor(codeOrName) {
+    if (/lab|project/i.test(subjectName(codeOrName))) return 'lab';
+    return 'theory';
+  }
+
+  /* Empty data shape used before sign-in and after sign-out, so the
+   * render functions always have structures to read and show empty
+   * states instead of stale or invented data. */
+  function emptyProfile() {
+    return {
+      name: '', roll: '', course: 'MCA', semester: null,
+      college: 'College of Engineering Vadakara (CEV)',
+      university: 'APJ Abdul Kalam Technological University (KTU)',
+      scheme: 'MCA 2020 scheme', portal: 'https://cev.etlab.in',
+      dob: '', admissionNo: '', universityRegNo: '',
+      studentId: '', registerNo: '', curntSem: null, semId: null,
+      batchId: '', status: '', isHostler: null, gender: '',
+      email: '', phone: '', url: '', photoUrl: '',
+      hasUniversityExam: null, hasEndSemResults: null,
+      hasKtuResults: null, features: {}, bankDetails: null,
+      providers: [], attendanceSummary: {}, pendingSurveyBlock: {},
+      portfolio: {}
+    };
+  }
+  function makeData(profile, attendance, results, monthly, months, monthOrder) {
+    return {
+      PROFILE: profile,
+      subjectName: subjectName,
+      ATTENDANCE: attendance,
+      overallPct: function (sem) {
+        var r = this.ATTENDANCE[sem] || [];
+        var p = 0, t = 0;
+        r.forEach(function (row) { p += row.present; t += row.total; });
+        return t === 0 ? 0 : (p * 100 / t);
+      },
+      PERIOD_TIMES: PERIOD_TIMES,
+      slotType: slotTypeFor,
+      DAY_NAMES: DAY_NAMES,
+      DAY_LABELS: DAY_LABELS,
+      RESULTS: results,
+      STATUS_COLORS: STATUS_COLORS,
+      STATUS_WORDS: STATUS_WORDS,
+      MONTHLY: monthly,
+      MONTHS: months,
+      MONTH_ORDER: monthOrder,
+      findDay: function (date) {
+        var m = months[monthKeyOf(date.getFullYear(), date.getMonth())];
+        if (!m) return null;
+        var dom = date.getDate();
+        for (var i = 0; i < m.days.length; i++) {
+          if (m.days[i].d === dom) return m.days[i];
+        }
+        return null;
+      }
+    };
+  }
+  function emptyData() {
+    return makeData(emptyProfile(), {}, {}, null, {}, []);
+  }
+  var D = emptyData();
+
+  /* ---- live session (Cloudflare Worker) ----
+   * The Worker logs in to the Etlab student API for the visitor;
+   * the token is kept in sessionStorage and cleared on sign out. */
   var WORKER_URL = 'https://mycampus-worker.shnc.workers.dev';
   var LIVE_TOKEN_KEY = 'mycampus-live-token';
-  var liveMode = false;
+  var signedIn = false;
   var liveToken = null;
   /* Live profile photo: the photo endpoint needs the Bearer token,
    * so the site fetches it once per session as a blob and shows it
@@ -26,8 +146,9 @@
   var livePhotoUrl = null;
   var livePhotoLoading = false;
   var liveCache = {};
-  /* Extra live data from the new Etlab-API routes. Every entry starts
-   * null/empty: a missing or failed fetch falls back to demo data. */
+  /* Extra live data from the newer Etlab-API routes. Every entry
+   * starts null/empty: a missing or failed fetch leaves that
+   * section in its empty state. */
   function freshLiveExtra() {
     return { notices: null, circulars: null, fees: null, dues: null,
       dashboard: null, subjects: {}, exams: {}, assignments: {},
@@ -37,7 +158,7 @@
   /* Live semester identity: the API's semester is an internal record
    * id (e.g. 97, "Ist semester"), NOT a semester number 1-8.
    * liveSemId/liveSemName come from the login response; liveSemesters
-   * is the /semesterlist result driving the pickers in live mode. */
+   * is the /semesterlist result driving the pickers. */
   var liveSemesters = null;
   var liveSemId = null;
   var liveSemName = '';
@@ -45,7 +166,7 @@
   /* Live timetable cache: monthKey ('YYYY-MM') -> the Worker's
    * /api/timetable response {month, days: {date: [entries]}}. The
    * student API is month-based, so the Timetable tab renders a week
-   * view from these months instead of the old CSV week grid. */
+   * view from these months. */
   var liveTtMonths = {};
   var ttFetchState = {}; // monthKey -> 'loading' | 'failed' (prevents refetch loops)
   var ttWeekMonday = mondayOf(new Date());
@@ -56,16 +177,6 @@
     d.setHours(0, 0, 0, 0);
     return d;
   }
-  function workerUrlOk(u) {
-    if (!u) return false;
-    try {
-      var p = new URL(u);
-      return p.protocol === 'https:' ||
-        (p.protocol === 'http:' && (p.hostname === 'localhost' || p.hostname === '127.0.0.1'));
-    } catch (e) { return false; }
-  }
-  if (WORKER_URL) WORKER_URL = WORKER_URL.replace(/\/$/, '');
-  var LIVE_ENABLED = workerUrlOk(WORKER_URL);
 
   /* ---- decorative inline SVG icons (Lucide-style line icons) ----
    * Reused by the JS-rendered empty states and the timetable heading.
@@ -282,9 +393,8 @@
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') togglePanel(false); });
   $('profileOpenThemes').addEventListener('click', function () { togglePanel(true); });
 
-  /* ================= login: demo + live (Worker) ================= */
-  var SESSION_KEY = 'mycampus-demo-session';
-  var displayName = D.PROFILE.name;
+  /* ================= login (Worker) ================= */
+  var displayName = '';
 
   function showApp() {
     $('loginView').classList.add('hidden');
@@ -298,28 +408,6 @@
     $('loginView').classList.remove('hidden');
     $('navLogoutBtn').classList.add('hidden');
     document.body.classList.add('signed-out');
-  }
-
-  var DEMO_FOOT = 'MyCampus Web 1.0 · Demo mode, sample data, nothing is sent anywhere · Sign in for live data from the Etlab student API · ';
-  var LIVE_FOOT = 'MyCampus Web 1.0 · Live data from the Etlab student API via the MyCampus Worker · Signing out clears your session · ';
-  var DEMO_ABOUT = 'MyCampus Web 1.0 is a browser port of the MyCampus Android app, a direct client for the CEV Etlab student API. This web version runs in demo mode with sample data; sign in for live data from the student API through the MyCampus Worker. Source: ';
-  var LIVE_ABOUT = 'MyCampus Web 1.0 is a browser port of the MyCampus Android app, a direct client for the CEV Etlab student API. You are signed in to the student API through the MyCampus Worker, which logs in to api2.students.etlab.app for you; your password was sent only to the Worker and is not stored. Source: ';
-
-  /* Swap every "Demo" badge for "Live" (and back), plus footer/About copy. */
-  function setModeBadge(live) {
-    document.querySelectorAll('.demo-tag').forEach(function (el) {
-      if (!el.dataset.demoText) el.dataset.demoText = el.textContent;
-      el.textContent = live ? el.dataset.demoText.replace('Demo', 'Live') : el.dataset.demoText;
-      el.classList.toggle('live-tag', live);
-    });
-    var foot = $('siteFoot');
-    if (foot && foot.firstChild && foot.firstChild.nodeType === 3) {
-      foot.firstChild.textContent = live ? LIVE_FOOT : DEMO_FOOT;
-    }
-    var about = $('aboutText');
-    if (about && about.firstChild && about.firstChild.nodeType === 3) {
-      about.firstChild.textContent = live ? LIVE_ABOUT : DEMO_ABOUT;
-    }
   }
 
   function showLoginError(msg) {
@@ -336,36 +424,10 @@
     /* Update only the label span: setting textContent on the button
      * itself would wipe its log-in icon. */
     var label = btn.querySelector('.btn-label');
-    var text = busy ? 'Signing in…' : (LIVE_ENABLED ? 'Sign in' : 'Sign in to demo');
+    var text = busy ? 'Signing in…' : 'Sign in';
     if (label) label.textContent = text;
     else btn.textContent = text;
   }
-
-  function enterDemo(name) {
-    liveMode = false;
-    liveToken = null;
-    clearLivePhoto();
-    liveCache = {};
-    liveExtra = freshLiveExtra();
-    liveSemesters = null;
-    liveSemId = null;
-    liveSemName = '';
-    liveTtMonths = {};
-    ttFetchState = {};
-    ttWeekMonday = mondayOf(new Date());
-    D = MC_DATA;
-    displayName = (name || '').trim() || D.PROFILE.name;
-    try {
-      sessionStorage.setItem(SESSION_KEY, displayName);
-      sessionStorage.removeItem(LIVE_TOKEN_KEY);
-    } catch (e) {}
-    setModeBadge(false);
-    showLoginError('');
-    showApp();
-    window.scrollTo(0, 0);
-  }
-
-  /* ---- live mode (Cloudflare Worker) ---- */
 
   function liveFetch(path, opts) {
     opts = opts || {};
@@ -391,11 +453,11 @@
     });
   }
 
-  /* Safe live fetch for the new routes: any failure (including the
-   * Worker's 502 STUDENT_API_UNAVAILABLE) resolves to null, and the
-   * caller falls back to demo data with the Demo label. */
+  /* Safe live fetch for the newer routes: any failure (including
+   * the Worker's 502 STUDENT_API_UNAVAILABLE) resolves to null, and
+   * that section shows its empty state. */
   function safeLiveFetch(path) {
-    if (!liveMode || !liveToken) return Promise.resolve(null);
+    if (!signedIn || !liveToken) return Promise.resolve(null);
     return liveFetch(path).catch(function () { return null; });
   }
 
@@ -411,7 +473,7 @@
    * (GET /api/profile/photo, session token in the header) and show
    * it as a blob URL. Any failure leaves the initials in place. */
   function loadLivePhoto() {
-    if (!liveMode || !liveToken || livePhotoUrl || livePhotoLoading) return;
+    if (!signedIn || !liveToken || livePhotoUrl || livePhotoLoading) return;
     livePhotoLoading = true;
     fetch(WORKER_URL + '/api/profile/photo', {
       headers: { Authorization: 'Bearer ' + liveToken }
@@ -420,7 +482,7 @@
       return res.blob();
     }).then(function (blob) {
       livePhotoLoading = false;
-      if (!liveMode || !blob || !blob.size) return;
+      if (!signedIn || !blob || !blob.size) return;
       livePhotoUrl = URL.createObjectURL(blob);
       renderProfile();
     }).catch(function () { livePhotoLoading = false; });
@@ -443,13 +505,8 @@
     return rows;
   }
 
-  function liveSlotType(codeOrName) {
-    if (/lab|project/i.test(MC_DATA.subjectName(codeOrName))) return 'lab';
-    return 'theory';
-  }
-
   /* Adapt a Worker monthly response ({month, days, requestedMonth?,
-   * servedMonth?}) into the MC_DATA monthly shape. Shared by the
+   * servedMonth?}) into the monthly shape. Shared by the
    * initial live load and month navigation. */
   function adaptMonthly(monthlyRes) {
     var monthParts = String((monthlyRes && monthlyRes.month) || '').split(' ');
@@ -480,11 +537,10 @@
     };
   }
 
-  /* Build a MC_DATA-shaped object from Worker responses so every render
-   * function works unchanged in live mode. The timetable is NOT built
-   * here any more: the student API is month-based, so live timetable
-   * months live in liveTtMonths and renderTimetable renders a week
-   * view from them. */
+  /* Build the data object from Worker responses so every render
+   * function works from live responses. The timetable is not built
+   * here: the student API is month-based, so timetable months live
+   * in liveTtMonths and renderTimetable renders a week view. */
   function buildLiveData(profileRes, attRes, monthlyRes, resRes) {
     var pd = (profileRes && profileRes.profile_details) || {};
     var att = attRes || {};
@@ -502,77 +558,46 @@
     var liveRes = {};
     liveRes[resSemVal] = (resRes && resRes.series) || [];
 
-    return {
-      PROFILE: {
-        name: pd.name || '',
-        roll: pd.roll_no || att.roll_no || '',
-        course: pd.course || 'MCA',
-        semester: (pd.curnt_sem !== undefined && pd.curnt_sem !== null && pd.curnt_sem !== '') ? pd.curnt_sem : null,
-        /* curnt_sem is the display semester number; the API semester
-         * record id (sem_id, e.g. 97) is NEVER shown as a semester
-         * number — displaySemester() renders it as the sem_name. */
-        college: 'College of Engineering Vadakara (CEV)',
-        university: 'APJ Abdul Kalam Technological University (KTU)',
-        scheme: 'MCA 2020 scheme',
-        portal: 'https://cev.etlab.in',
-        dob: pd.dob || '',
-        admissionNo: pd.admission_no || '',
-        universityRegNo: pd.university_roll_no || '',
-        /* Full profile (the Profile tab renders all of it). */
-        studentId: pd.student_id || '',
-        registerNo: pd.register_no || '',
-        curntSem: pd.curnt_sem || null,
-        semId: pd.sem_id || null,
-        batchId: pd.batch_id || '',
-        status: pd.status || '',
-        isHostler: (pd.is_hostler === undefined || pd.is_hostler === null) ? null : !!pd.is_hostler,
-        gender: pd.gender || '',
-        email: pd.email || '',
-        phone: pd.phone || '',
-        url: pd.url || '',
-        photoUrl: pd.photo_url || '',
-        hasUniversityExam: (pd.has_university_exam === undefined || pd.has_university_exam === null) ? null : !!pd.has_university_exam,
-        hasEndSemResults: (pd.has_end_sem_results === undefined || pd.has_end_sem_results === null) ? null : !!pd.has_end_sem_results,
-        hasKtuResults: (pd.has_ktu_results === undefined || pd.has_ktu_results === null) ? null : !!pd.has_ktu_results,
-        features: pd.features || {},
-        bankDetails: pd.bank_details || null,
-        providers: pd.providers || [],
-        attendanceSummary: pd.attendance || {},
-        pendingSurveyBlock: pd.pending_survey_block || {},
-        portfolio: pd.portfolio || {}
-      },
-      SUBJECTS: MC_DATA.SUBJECTS,
-      subjectName: function (code) { return MC_DATA.subjectName(code); },
-      ATTENDANCE: liveAtt,
-      overallPct: function (sem) {
-        var r = this.ATTENDANCE[sem] || [];
-        var p = 0, t = 0;
-        r.forEach(function (row) { p += row.present; t += row.total; });
-        return t === 0 ? 0 : (p * 100 / t);
-      },
-      PERIOD_TIMES: MC_DATA.PERIOD_TIMES,
-      /* Live timetable is month-based (liveTtMonths); the week
-       * template is demo-only and is not used in live mode. */
-      TIMETABLE: {},
-      slotType: liveSlotType,
-      DAY_NAMES: MC_DATA.DAY_NAMES,
-      DAY_LABELS: MC_DATA.DAY_LABELS,
-      RESULTS: liveRes,
-      STATUS_COLORS: MC_DATA.STATUS_COLORS,
-      STATUS_WORDS: MC_DATA.STATUS_WORDS,
-      MONTHLY: monthly,
-      MONTHS: liveMonths,
-      MONTH_ORDER: [initialMonthKey],
-      findDay: function (date) {
-        var m = liveMonths[monthKeyOf(date.getFullYear(), date.getMonth())];
-        if (!m) return null;
-        var dom = date.getDate();
-        for (var i = 0; i < m.days.length; i++) {
-          if (m.days[i].d === dom) return m.days[i];
-        }
-        return null;
-      }
+    var profile = {
+      name: pd.name || '',
+      roll: pd.roll_no || att.roll_no || '',
+      course: pd.course || 'MCA',
+      semester: (pd.curnt_sem !== undefined && pd.curnt_sem !== null && pd.curnt_sem !== '') ? pd.curnt_sem : null,
+      /* curnt_sem is the display semester number; the API semester
+       * record id (sem_id, e.g. 97) is NEVER shown as a semester
+       * number — displaySemester() renders it as the sem_name. */
+      college: 'College of Engineering Vadakara (CEV)',
+      university: 'APJ Abdul Kalam Technological University (KTU)',
+      scheme: 'MCA 2020 scheme',
+      portal: 'https://cev.etlab.in',
+      dob: pd.dob || '',
+      admissionNo: pd.admission_no || '',
+      universityRegNo: pd.university_roll_no || '',
+      /* Full profile (the Profile tab renders all of it). */
+      studentId: pd.student_id || '',
+      registerNo: pd.register_no || '',
+      curntSem: pd.curnt_sem || null,
+      semId: pd.sem_id || null,
+      batchId: pd.batch_id || '',
+      status: pd.status || '',
+      isHostler: (pd.is_hostler === undefined || pd.is_hostler === null) ? null : !!pd.is_hostler,
+      gender: pd.gender || '',
+      email: pd.email || '',
+      phone: pd.phone || '',
+      url: pd.url || '',
+      photoUrl: pd.photo_url || '',
+      hasUniversityExam: (pd.has_university_exam === undefined || pd.has_university_exam === null) ? null : !!pd.has_university_exam,
+      hasEndSemResults: (pd.has_end_sem_results === undefined || pd.has_end_sem_results === null) ? null : !!pd.has_end_sem_results,
+      hasKtuResults: (pd.has_ktu_results === undefined || pd.has_ktu_results === null) ? null : !!pd.has_ktu_results,
+      features: pd.features || {},
+      bankDetails: pd.bank_details || null,
+      providers: pd.providers || [],
+      attendanceSummary: pd.attendance || {},
+      pendingSurveyBlock: pd.pending_survey_block || {},
+      portfolio: pd.portfolio || {}
     };
+    return makeData(profile, liveAtt, liveRes, monthly,
+      liveMonths, [initialMonthKey]);
   }
 
   function loadLiveData() {
@@ -582,7 +607,7 @@
      * semester and becomes attSem/resSemVal/examSemVal/assignSemVal.
      * If /semesterlist fails, the login semester (when known) is the
      * single fallback option; nothing invents semesters 1-8.
-     * NOTE: liveFetch (not safeLiveFetch) here — liveMode is still
+     * NOTE: liveFetch (not safeLiveFetch) here — signedIn is still
      * false until the first load succeeds, and safeLiveFetch refuses
      * to run while it is false. */
     return liveFetch('/api/semesters').catch(function () { return null; }).then(function (semRes) {
@@ -615,7 +640,7 @@
      * fails the sign-in. Monthly and timetable are month-dependent
      * and may legitimately be empty, so they are fetched with a
      * null-on-failure — a failure only means that section shows an
-     * empty state. (liveFetch + catch, not safeLiveFetch: liveMode
+     * empty state. (liveFetch + catch, not safeLiveFetch: signedIn
      * is still false at this point, so safeLiveFetch would refuse
      * and monthly/timetable would never load on sign-in.) */
     return Promise.all([
@@ -628,12 +653,11 @@
       D = buildLiveData(parts[0], parts[1], parts[2], parts[4]);
       if (parts[3]) liveTtMonths[thisMonth] = parts[3];
       displayName = D.PROFILE.name || displayName;
-      liveMode = true;
+      signedIn = true;
       liveCache = {};
       liveCache[attSem] = { att: D.ATTENDANCE[attSem], res: D.RESULTS[resSemVal] };
-      setModeBadge(true);
-      /* New Etlab-API routes: each is safe-fetched, so a 502 or an
-       * empty response only means that section falls back to demo. */
+      /* Newer Etlab-API routes: each is safe-fetched, so a 502 or
+       * an empty response only means that section stays empty. */
       return Promise.all([
         safeLiveFetch('/api/dashboard'),
         safeLiveFetch('/api/notices'),
@@ -735,8 +759,8 @@
           return;
         }
         showLoginError(err.status === 401
-          ? 'Invalid username or password. Check for typos, or explore the demo below.'
-          : (err.message || 'Could not reach the Worker. Check your connection, or explore the demo below.'));
+          ? 'Invalid username or password. Check for typos.'
+          : 'Could not reach the server. Check your connection and try again.');
       });
   }
 
@@ -768,7 +792,7 @@
   }
 
   function signOutToLogin(msg) {
-    liveMode = false;
+    signedIn = false;
     liveToken = null;
     clearLivePhoto();
     liveCache = {};
@@ -779,13 +803,9 @@
     liveTtMonths = {};
     ttFetchState = {};
     ttWeekMonday = mondayOf(new Date());
-    D = MC_DATA;
-    displayName = D.PROFILE.name;
-    try {
-      sessionStorage.removeItem(SESSION_KEY);
-      sessionStorage.removeItem(LIVE_TOKEN_KEY);
-    } catch (e) {}
-    setModeBadge(false);
+    D = emptyData();
+    displayName = '';
+    try { sessionStorage.removeItem(LIVE_TOKEN_KEY); } catch (e) {}
     showLogin();
     if (msg) showLoginError(msg);
     window.scrollTo(0, 0);
@@ -793,10 +813,8 @@
 
   $('loginForm').addEventListener('submit', function (e) {
     e.preventDefault();
-    if (LIVE_ENABLED) enterLive($('loginName').value, $('loginPass').value);
-    else enterDemo($('loginName').value);
+    enterLive($('loginName').value, $('loginPass').value);
   });
-  $('demoBtn').addEventListener('click', function () { enterDemo(''); });
   $('signOutBtn').addEventListener('click', function () { signOutToLogin(''); });
   $('navLogoutBtn').addEventListener('click', function () { signOutToLogin(''); });
 
@@ -854,8 +872,8 @@
   }
 
   /* ================= new sections: data accessors =================
-   * Live data wins when present; anything missing falls back to the
-   * demo data in data.js (labelled Demo by setModeBadge). */
+   * Only live data is ever returned; anything the student API did
+   * not return stays empty and renders as an empty state. */
   function fmtMoney(n) {
     var v = parseFloat(n);
     if (isNaN(v)) return '–';
@@ -876,44 +894,37 @@
   }
   function getNotices() {
     var items = [];
-    if (liveMode && (liveExtra.notices || liveExtra.circulars)) {
+    if (signedIn && (liveExtra.notices || liveExtra.circulars)) {
       (liveExtra.notices || []).forEach(function (it) { items.push(it); });
       (liveExtra.circulars || []).forEach(function (it) {
         var c = Object.assign({}, it); c.source = 'circular'; items.push(c);
       });
-    } else {
-      items = (MC_DATA.NOTICES || []).slice();
     }
     items.sort(function (a, b) { return String(b.date || '') < String(a.date || '') ? -1 : 1; });
     return items;
   }
   function getFees() {
-    if (liveMode && liveExtra.fees) return liveExtra.fees;
-    return MC_DATA.FEES || null;
+    return (signedIn && liveExtra.fees) ? liveExtra.fees : null;
   }
   function getExams(sem) {
-    if (liveMode && liveExtra.exams[sem]) return liveExtra.exams[sem];
-    return (MC_DATA.EXAMS && MC_DATA.EXAMS[sem]) || [];
+    return (signedIn && liveExtra.exams[sem]) ? liveExtra.exams[sem] : [];
   }
   function getAssignments(sem) {
-    if (liveMode && (liveExtra.assignments[sem] || liveExtra.evaluations[sem])) {
+    if (signedIn && (liveExtra.assignments[sem] || liveExtra.evaluations[sem])) {
       return { assignments: liveExtra.assignments[sem] || [], evaluations: liveExtra.evaluations[sem] || [] };
     }
-    return { assignments: (MC_DATA.ASSIGNMENTS && MC_DATA.ASSIGNMENTS[sem]) || [],
-      evaluations: (MC_DATA.EVALUATIONS && MC_DATA.EVALUATIONS[sem]) || [] };
+    return { assignments: [], evaluations: [] };
   }
   function getUni(sem) {
-    if (liveMode && liveExtra.uni[sem] !== undefined) return liveExtra.uni[sem];
-    if (liveMode && liveExtra.dashboard && liveExtra.dashboard.has_university === false) return null;
-    return (MC_DATA.UNIVERSITY_RESULTS && MC_DATA.UNIVERSITY_RESULTS[sem] !== undefined)
-      ? MC_DATA.UNIVERSITY_RESULTS[sem] : null;
+    if (signedIn && liveExtra.uni[sem] !== undefined) return liveExtra.uni[sem];
+    return null;
   }
   function subjectInfo(code, row) {
     /* Name/teacher precedence: /api/subjects first, then the
      * attendance row itself (the Worker carries name/teacher_name
      * when the API sent them), then the built-in paper names — which
      * fall back to the code itself, never blank, never invented. */
-    var fromSubjects = (liveMode && liveExtra.subjects[code]) || null;
+    var fromSubjects = (signedIn && liveExtra.subjects[code]) || null;
     return {
       teacher: (fromSubjects && fromSubjects.teacher) || (row && row.teacher) || '',
       type: (fromSubjects && fromSubjects.type) || D.slotType(code),
@@ -950,14 +961,16 @@
     var now = new Date();
     var h = now.getHours();
     var greet = h < 12 ? 'Good morning' : (h < 17 ? 'Good afternoon' : 'Good evening');
-    $('homeGreet').textContent = greet + ', ' + displayName.split(' ')[0].charAt(0).toUpperCase() + displayName.split(' ')[0].slice(1).toLowerCase();
+    var firstName = (displayName || '').trim().split(' ')[0] || '';
+    $('homeGreet').textContent = firstName
+      ? greet + ', ' + firstName.charAt(0).toUpperCase() + firstName.slice(1).toLowerCase()
+      : greet;
     $('homeDate').textContent = fmtDate(now) + ' · MCA ' + displaySemester() + ' · CEV';
 
-    var sem = D.PROFILE.semester || 3;
+    var sem = D.PROFILE.semester;
     if (!D.ATTENDANCE[sem]) sem = attSem;
-    if (!D.ATTENDANCE[sem]) sem = 3;
     var overall = D.overallPct(sem);
-    var rows = D.ATTENDANCE[sem];
+    var rows = D.ATTENDANCE[sem] || [];
     var pTot = 0, tTot = 0;
     rows.forEach(function (r) { pTot += r.present; tTot += r.total; });
     $('ringPct').textContent = overall.toFixed(1) + '%';
@@ -965,60 +978,41 @@
     $('ringSub').textContent = displaySemester() + ' overall';
     $('ringHours').textContent = pTot + ' / ' + tTot + ' hours · ' + rows.length + ' subjects';
 
-    /* Today's classes from the timetable (real weekday). */
-    var dayKey = D.DAY_NAMES[(now.getDay() + 6) % 7];
+    /* Today's classes from the cached timetable month. */
     var dayLabel = D.DAY_LABELS[(now.getDay() + 6) % 7];
     var box = $('todayBox');
-    if (liveMode) {
-      /* Live: today's entries from the cached timetable month. */
-      var entries = ttEntriesForDate(now);
-      var mKey = monthKeyOf(now.getFullYear(), now.getMonth());
-      if (entries === null && ttFetchState[mKey] === 'failed') {
-        $('todaySub').textContent = dayLabel + ' · could not load';
-        box.innerHTML = '<p class="muted empty-line">' + IC.calLine + '<span>Could not load today’s classes.</span></p>';
-      } else if (entries === null) {
-        $('todaySub').textContent = dayLabel + ' · loading…';
-        box.innerHTML = '<p class="muted empty-line">' + IC.calLine + '<span>Loading today’s classes…</span></p>';
-        loadLiveTimetableMonth(mKey, function (res) { if (res && liveMode) renderHome(); });
-      } else {
-        var todays = entries.filter(function (e) { return !e.day_event; });
-        var holiday = entries.length && entries[0].day_event ? entries[0].holiday_name : '';
-        $('todaySub').textContent = dayLabel + ' · ' +
-          (holiday ? 'holiday' : (todays.length ? todays.length + ' periods' : 'no classes scheduled'));
-        if (holiday) {
-          box.innerHTML = '<p class="muted empty-line">' + IC.calLine + '<span>Holiday — ' + esc(holiday) + '.</span></p>';
-        } else if (!todays.length) {
-          box.innerHTML = '<p class="muted empty-line">' + IC.calLine + '<span>No classes today. Enjoy the weekend.</span></p>';
-        } else {
-          var thtml = '';
-          todays.forEach(function (e) {
-            var code = e.subject_code || '';
-            var time = e.time_period || D.PERIOD_TIMES[(e.hour || 1) - 1] || '';
-            var type = (e.type || '').toLowerCase() === 'lab' ? 'lab' : D.slotType(code);
-            thtml += '<div class="class-row"><span class="time">Period ' + e.hour + (time ? ' · ' + esc(time) : '') + '</span>' +
-              '<span class="subj">' + esc(e.subject || D.subjectName(code)) + '</span>' +
-              '<span class="tag' + (type === 'lab' ? ' tag-lab' : '') + '">' + (type === 'lab' ? 'Lab' : 'Theory') + '</span>' +
-              (e.suspended ? '<span class="tag">Suspended</span>' : '') +
-              '<span class="muted" style="margin-left:auto;font-size:13px;">' + esc(code) +
-              (e.teacher_name ? ' · ' + esc(e.teacher_name) : '') + '</span></div>';
-          });
-          box.innerHTML = thtml;
-        }
-      }
+    var entries = ttEntriesForDate(now);
+    var mKey = monthKeyOf(now.getFullYear(), now.getMonth());
+    if (entries === null && ttFetchState[mKey] === 'failed') {
+      $('todaySub').textContent = dayLabel + ' · could not load';
+      box.innerHTML = '<p class="muted empty-line">' + IC.calLine + '<span>Could not load today’s classes.</span></p>';
+    } else if (entries === null) {
+      $('todaySub').textContent = dayLabel + ' · loading…';
+      box.innerHTML = '<p class="muted empty-line">' + IC.calLine + '<span>Loading today’s classes…</span></p>';
+      loadLiveTimetableMonth(mKey, function (res) { if (res && signedIn) renderHome(); });
     } else {
-      var codes = D.TIMETABLE[dayKey] || [];
-      $('todaySub').textContent = dayLabel + ' · ' + (codes.length ? codes.length + ' periods' : 'no classes scheduled');
-      if (!codes.length) {
-        box.innerHTML = '<p class="muted empty-line">' + IC.calLine + '<span>No classes today. Enjoy the weekend.</span></p>';
+      var todays = entries.filter(function (e) { return !e.day_event; });
+      var holiday = entries.length && entries[0].day_event ? entries[0].holiday_name : '';
+      $('todaySub').textContent = dayLabel + ' · ' +
+        (holiday ? 'holiday' : (todays.length ? todays.length + ' periods' : 'no classes scheduled'));
+      if (holiday) {
+        box.innerHTML = '<p class="muted empty-line">' + IC.calLine + '<span>Holiday — ' + esc(holiday) + '.</span></p>';
+      } else if (!todays.length) {
+        box.innerHTML = '<p class="muted empty-line">' + IC.calLine + '<span>No classes today.</span></p>';
       } else {
-        var html = '';
-        codes.forEach(function (code, i) {
-          html += '<div class="class-row"><span class="time">Period ' + (i + 1) + ' · ' + D.PERIOD_TIMES[i] + '</span>' +
-            '<span class="subj">' + esc(D.subjectName(code)) + '</span>' +
-            '<span class="tag' + (D.slotType(code) === 'lab' ? ' tag-lab' : '') + '">' + (D.slotType(code) === 'lab' ? 'Lab' : 'Theory') + '</span>' +
-            '<span class="muted" style="margin-left:auto;font-size:13px;">' + esc(code) + '</span></div>';
+        var thtml = '';
+        todays.forEach(function (e) {
+          var code = e.subject_code || '';
+          var time = e.time_period || D.PERIOD_TIMES[(e.hour || 1) - 1] || '';
+          var type = (e.type || '').toLowerCase() === 'lab' ? 'lab' : D.slotType(code);
+          thtml += '<div class="class-row"><span class="time">Period ' + e.hour + (time ? ' · ' + esc(time) : '') + '</span>' +
+            '<span class="subj">' + esc(e.subject || D.subjectName(code)) + '</span>' +
+            '<span class="tag' + (type === 'lab' ? ' tag-lab' : '') + '">' + (type === 'lab' ? 'Lab' : 'Theory') + '</span>' +
+            (e.suspended ? '<span class="tag">Suspended</span>' : '') +
+            '<span class="muted" style="margin-left:auto;font-size:13px;">' + esc(code) +
+            (e.teacher_name ? ' · ' + esc(e.teacher_name) : '') + '</span></div>';
         });
-        box.innerHTML = html;
+        box.innerHTML = thtml;
       }
     }
 
@@ -1031,7 +1025,8 @@
         '<span class="bar"><span class="' + (pc < 75 ? 'low' : '') + '" style="width:' + pc.toFixed(1) + '%"></span></span>' +
         '<span class="cpct">' + pc.toFixed(1) + '%</span></div>';
     });
-    $('chartBox').innerHTML = chart;
+    $('chartBox').innerHTML = chart ||
+      '<p class="muted empty-line">' + IC.calLine + '<span>No attendance data returned by the student API.</span></p>';
     $('chartBox').querySelectorAll('[data-goto-attendance]').forEach(function (el) {
       el.addEventListener('click', function () { switchTab('attendance'); });
     });
@@ -1162,18 +1157,18 @@
     return /^\d+$/.test(s) ? parseInt(s, 10) : s;
   }
 
-  /* Human label for a semester id: the /semesterlist name in live
-   * mode ("Ist semester"), else "Semester <id>". The raw API record
+  /* Human label for a semester id: the /semesterlist name
+   * ("Ist semester"), else "Semester <id>". The raw API record
    * id (97) is never shown as a semester number. */
   function semDisplay(id) {
-    if (liveMode && liveSemesters) {
+    if (signedIn && liveSemesters) {
       for (var i = 0; i < liveSemesters.length; i++) {
         if (String(liveSemesters[i].id) === String(id)) {
           return liveSemesters[i].name || ('Semester ' + id);
         }
       }
     }
-    if (liveMode && liveSemId !== null && liveSemId !== undefined && String(liveSemId) === String(id)) {
+    if (signedIn && liveSemId !== null && liveSemId !== undefined && String(liveSemId) === String(id)) {
       return liveSemName || ('Semester ' + id);
     }
     return 'Semester ' + id;
@@ -1184,23 +1179,23 @@
    * current attendance semester's list name. */
   function displaySemester() {
     if (D.PROFILE && D.PROFILE.semester) return 'Semester ' + D.PROFILE.semester;
-    if (liveMode && liveSemName) return liveSemName;
+    if (signedIn && liveSemName) return liveSemName;
     return semDisplay(attSem);
   }
 
   function fillSemSelect(sel, current) {
     if (!sel) return;
     var opts;
-    if (liveMode && liveSemesters && liveSemesters.length) {
+    if (signedIn && liveSemesters && liveSemesters.length) {
       opts = liveSemesters.map(function (s) {
         return { value: s.id, label: s.name || ('Semester ' + s.id) };
       });
-    } else if (liveMode && liveSemId !== null && liveSemId !== undefined && liveSemId !== '') {
+    } else if (signedIn && liveSemId !== null && liveSemId !== undefined && liveSemId !== '') {
       opts = [{ value: liveSemId, label: liveSemName || ('Semester ' + liveSemId) }];
     } else {
-      /* Demo mode: the 1-8 pickers, unchanged. */
+      /* No semester list from the API: only the current semester is
+       * offered (added below), never an invented 1-8 list. */
       opts = [];
-      for (var s = 1; s <= 8; s++) opts.push({ value: s, label: 'Semester ' + s });
     }
     var seen = false;
     var html = '';
@@ -1223,11 +1218,12 @@
       $('attOverallPct').textContent = '–';
       $('attOverallHours').textContent = '';
       $('attOverallBar').style.width = '0%';
-      $('attSemNote').textContent = liveMode ? 'No attendance data for this semester from the student API.' : 'No attendance data for this semester in demo.';
-      box.innerHTML = '<div class="empty-state"><div class="empty-icon">' + IC.inbox + '</div><h3>No data for ' + esc(semDisplay(attSem)) + '</h3><p>' + (liveMode ? 'The student API returned no attendance for this semester.' : 'The MCA course has 4 semesters. Semesters 5-8 have no data in demo.') + '</p></div>';
+      $('attSemNote').textContent = 'No attendance data for this semester from the student API.';
+      box.innerHTML = '<div class="empty-state"><div class="empty-icon">' + IC.inbox + '</div><h3>No data for ' + esc(semDisplay(attSem)) + '</h3><p>The student API returned no attendance for this semester.</p></div>';
+      renderMonthly();
       return;
     }
-    $('attSemNote').textContent = liveMode ? 'Live data from the student API.' : (attSem === 3 ? 'Overall about 95%, matching the verified Sep 2026 portal check.' : 'Demo figures for this semester.');
+    $('attSemNote').textContent = 'Live data from the student API.';
     var pTot = 0, tTot = 0;
     rows.forEach(function (r) { pTot += r.present; tTot += r.total; });
     var overall = pct(pTot, tTot);
@@ -1279,10 +1275,9 @@
     }
     $('monthTitle').textContent = m.month;
     var idx = monthKeys.indexOf(monthKey);
-    /* Demo months are bounded by MONTH_ORDER. In live mode the student
-     * API may hold earlier months, so Prev stays enabled there; Next is
-     * disabled at the latest known month in both modes. */
-    $('monthPrev').disabled = liveMode ? false : idx <= 0;
+    /* The student API may hold earlier months, so Prev stays
+     * enabled; Next is disabled at the latest known month. */
+    $('monthPrev').disabled = false;
     $('monthNext').disabled = idx < 0 || idx >= monthKeys.length - 1;
     var html = '<thead><tr><th>Day</th>';
     for (var p = 1; p <= 7; p++) html += '<th>Period ' + p + '</th>';
@@ -1367,12 +1362,7 @@
     while (mi < 0) { mi += 12; y -= 1; }
     while (mi > 11) { mi -= 12; y += 1; }
     var key = y + '-' + String(mi + 1).padStart(2, '0');
-    if (liveMode) { loadLiveMonth(key); return; }
-    if (monthKeys.indexOf(key) >= 0) {
-      monthKey = key;
-      monthNotice = '';
-      renderMonthly();
-    }
+    loadLiveMonth(key);
   }
 
   $('monthPrev').addEventListener('click', function () { shiftMonth(-1); });
@@ -1380,8 +1370,7 @@
 
   $('attSem').addEventListener('change', function () {
     attSem = coerceSem($('attSem').value);
-    if (liveMode) loadLiveSem(attSem).then(renderAttendance, function () {});
-    else renderAttendance();
+    loadLiveSem(attSem).then(renderAttendance, function () {});
   });
 
   /* ================= Timetable ================= */
@@ -1416,28 +1405,7 @@
   }
 
   function renderTimetable() {
-    if (!liveMode) {
-      $('ttSub').textContent = 'Semester 3 · Monday to Friday · lunch 13:15 – 14:00';
-      $('ttWeekLabel').textContent = 'Demo week · fixed template';
-      var html = '<h2>' + IC.calH2 + 'Weekly timetable</h2>';
-      for (var i = 0; i < 5; i++) {
-        var key = D.DAY_NAMES[i];
-        var codes = D.TIMETABLE[key];
-        html += '<div class="day-block"><h3>' + D.DAY_LABELS[i] + '</h3>';
-        codes.forEach(function (code, p) {
-          html += '<div class="class-row"><span class="time">Period ' + (p + 1) + ' · ' + D.PERIOD_TIMES[p] + '</span>' +
-            '<span class="subj">' + esc(D.subjectName(code)) + '</span>' +
-            '<span class="tag' + (D.slotType(code) === 'lab' ? ' tag-lab' : '') + '">' + (D.slotType(code) === 'lab' ? 'Lab' : 'Theory') + '</span>' +
-            '<span class="muted" style="margin-left:auto;font-size:13px;">' + esc(code) + '</span></div>';
-        });
-        html += '</div>';
-      }
-      html += '<p class="muted">Saturday and Sunday: no classes. Lunch break 13:15 - 14:00. Teacher names are not shown in demo.</p>';
-      $('ttBox').innerHTML = html;
-      return;
-    }
-
-    /* Live: a week view built from the month-based student API. The
+    /* A week view built from the month-based student API. The
      * week can cross a month boundary, so months load on demand. */
     var fmt = function (d) { return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }); };
     var friday = new Date(ttWeekMonday);
@@ -1486,7 +1454,7 @@
     $('ttBox').innerHTML = lhtml;
     if (missingKeys.length) {
       Promise.all(missingKeys.map(function (k) { return loadLiveTimetableMonth(k); }))
-        .then(function () { if (liveMode) renderTimetable(); });
+        .then(function () { if (signedIn) renderTimetable(); });
     }
   }
 
@@ -1506,11 +1474,7 @@
     var groups = D.RESULTS[sem] || [];
     var box = $('resultsBox');
     if (!groups.length) {
-      var msg = liveMode
-        ? 'The student API shows no sessional exams yet for ' + semDisplay(sem) + '.'
-        : (sem === 3
-          ? 'The student API shows no sessional exams yet for Semester 3.'
-          : 'No verified series marks for Semester ' + sem + ' in demo.');
+      var msg = 'The student API shows no sessional exams yet for ' + semDisplay(sem) + '.';
       box.innerHTML = '<div class="empty-state"><div class="empty-icon">' + IC.gradCap + '</div><h3>No sessional exams yet</h3><p>' + msg + '</p><p style="margin-top:8px;">Series marks appear here once the college publishes them.</p></div>';
       renderUniversityResults();
       return;
@@ -1542,11 +1506,7 @@
     /* Results keeps its own semester: changing it must not touch
      * the Attendance picker or re-render Attendance. */
     resSemVal = coerceSem($('resSem').value);
-    if (liveMode) {
-      Promise.all([loadLiveSem(resSemVal), loadLiveUni(resSemVal)]).then(renderResults, function () {});
-    } else {
-      renderResults();
-    }
+    Promise.all([loadLiveSem(resSemVal), loadLiveUni(resSemVal)]).then(renderResults, function () {});
   });
 
   /* ================= Notices ================= */
@@ -1582,7 +1542,7 @@
     var sumBox = $('feesSummary'), box = $('feesBox'), recBox = $('receiptsBox');
     if (!sumBox || !box || !recBox) return;
     if (!fees) {
-      sumBox.innerHTML = '<div class="empty-state"><div class="empty-icon">' + IC.inbox + '</div><h3>No fee data</h3><p>No fee details are available.</p></div>';
+      sumBox.innerHTML = '<div class="empty-state"><div class="empty-icon">' + IC.inbox + '</div><h3>No fee data</h3><p>The student API returned no fee details.</p></div>';
       box.innerHTML = ''; recBox.innerHTML = '';
       return;
     }
@@ -1590,8 +1550,7 @@
     sumBox.innerHTML =
       '<div class="overall-line"><span class="big-pct">' + esc(fmtMoney(total)) + '</span><span class="muted">Total fee</span></div>' +
       '<div class="overall-line"><span class="big-pct">' + esc(fmtMoney(paid)) + '</span><span class="muted">Total paid</span></div>' +
-      '<div class="overall-line"><span class="big-pct">' + esc(fmtMoney(bal)) + '</span><span class="muted">Balance' + (fees.has_due ? ' · Due' : '') + '</span></div>' +
-      (liveMode ? '' : '<p class="muted">Sample totals for the demo.</p>');
+      '<div class="overall-line"><span class="big-pct">' + esc(fmtMoney(bal)) + '</span><span class="muted">Balance' + (fees.has_due ? ' · Due' : '') + '</span></div>';
     var list = fees.fees || fees.items || [];
     if (!list.length) {
       box.innerHTML = '<p class="muted empty-line">' + IC.calLine + '<span>No instalments listed.</span></p>';
@@ -1628,7 +1587,7 @@
     if (!box) return;
     var items = getExams(examSemVal);
     if (!items.length) {
-      box.innerHTML = '<div class="empty-state"><div class="empty-icon">' + IC.gradCap + '</div><h3>No exams for ' + esc(semDisplay(examSemVal)) + '</h3><p>' + (liveMode ? 'No exams published for this semester by the student API.' : 'No exams in demo for this semester.') + '</p></div>';
+      box.innerHTML = '<div class="empty-state"><div class="empty-icon">' + IC.gradCap + '</div><h3>No exams for ' + esc(semDisplay(examSemVal)) + '</h3><p>' + 'No exams published for this semester by the student API.' + '</p></div>';
       return;
     }
     var html = '';
@@ -1684,7 +1643,7 @@
     else if (assignFilterVal === 'evaluation') items = parts.evaluations.slice();
     else items = parts.assignments.concat(parts.evaluations);
     if (!items.length) {
-      box.innerHTML = '<div class="empty-state"><div class="empty-icon">' + IC.inbox + '</div><h3>No assignments for ' + esc(semDisplay(assignSemVal)) + '</h3><p>' + (liveMode ? 'Nothing published for this semester by the student API.' : 'No assignments in demo for this semester.') + '</p></div>';
+      box.innerHTML = '<div class="empty-state"><div class="empty-icon">' + IC.inbox + '</div><h3>No assignments for ' + esc(semDisplay(assignSemVal)) + '</h3><p>' + 'Nothing published for this semester by the student API.' + '</p></div>';
       return;
     }
     var html = '';
@@ -1705,13 +1664,13 @@
     var box = $('alertsBox');
     if (!box) return;
     var alerts = [];
-    if (liveMode && liveExtra.dashboard && liveExtra.dashboard.alerts) {
+    if (signedIn && liveExtra.dashboard && liveExtra.dashboard.alerts) {
       (liveExtra.dashboard.alerts || []).forEach(function (a) {
         alerts.push(typeof a === 'string' ? a : (a.title || a.message || ''));
       });
     }
-    /* Overdue assignments (demo or live) and fees due. */
-    getAssignments(3).assignments.concat(getAssignments(3).evaluations).forEach(function (it) {
+    /* Overdue assignments and fees due. */
+    getAssignments(assignSemVal).assignments.concat(getAssignments(assignSemVal).evaluations).forEach(function (it) {
       if (assignmentStatus(it) === 'Overdue') alerts.push('Overdue: ' + (it.title || 'Assignment') + ' — due ' + fmtDateStr(it.last_date));
     });
     var fees = getFees();
@@ -1754,7 +1713,9 @@
   var calYear = new Date().getFullYear();
   var calMonth = new Date().getMonth();
   var calLoading = false;
-  function demoCalendar(year, monthIndex) {
+  /* Calendar built only from the live monthly attendance grid (plus
+   * Sundays), used when /api/calendar returns nothing. */
+  function localCalendar(year, monthIndex) {
     var key = year + '-' + String(monthIndex + 1).padStart(2, '0');
     var m = D.MONTHS && D.MONTHS[key];
     var daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
@@ -1774,7 +1735,6 @@
       /* Sundays are holidays even when the month grid has no entry
        * for the day (e.g. a sparse live monthly fallback). */
       if (!holiday && date.getDay() === 0) holiday = 'Sunday';
-      if (year === 2026 && monthIndex === 9 && d === 2) holiday = 'Gandhi Jayanti';
       days.push({ date: d, holiday_name: holiday, suspended_hours: suspended });
     }
     return { month: monthIndex + 1, year: year, days: days };
@@ -1813,19 +1773,15 @@
       var legend = $('calLegend');
       if (legend) legend.innerHTML = '<span class="lg"><span class="tag">Holiday</span> Holiday / Sunday</span><span class="lg">Suspended hours are listed under the day.</span>';
     };
-    if (liveMode) {
-      var cached = liveExtra.calendar[key];
-      if (cached) { draw(cached); return; }
-      if (calLoading) return;
-      calLoading = true;
-      safeLiveFetch('/api/calendar?month=' + (calMonth + 1) + '&year=' + calYear).then(function (res) {
-        calLoading = false;
-        if (res && res.days) { liveExtra.calendar[key] = res; draw(res); }
-        else draw(demoCalendar(calYear, calMonth));
-      });
-      return;
-    }
-    draw(demoCalendar(calYear, calMonth));
+    var cached = liveExtra.calendar[key];
+    if (cached) { draw(cached); return; }
+    if (calLoading) return;
+    calLoading = true;
+    safeLiveFetch('/api/calendar?month=' + (calMonth + 1) + '&year=' + calYear).then(function (res) {
+      calLoading = false;
+      if (res && res.days) { liveExtra.calendar[key] = res; draw(res); }
+      else draw(localCalendar(calYear, calMonth));
+    });
   }
   function shiftCalendar(delta) {
     calMonth += delta;
@@ -1839,13 +1795,11 @@
   if (noticeSearchEl) noticeSearchEl.addEventListener('input', function () { noticeQuery = noticeSearchEl.value; renderNotices(); });
   $('examSem').addEventListener('change', function () {
     examSemVal = coerceSem($('examSem').value);
-    if (liveMode) loadLiveExams(examSemVal).then(renderExams, function () {});
-    else renderExams();
+    loadLiveExams(examSemVal).then(renderExams, function () {});
   });
   $('assignSem').addEventListener('change', function () {
     assignSemVal = coerceSem($('assignSem').value);
-    if (liveMode) loadLiveAssignments(assignSemVal).then(renderAssignments, function () {});
-    else renderAssignments();
+    loadLiveAssignments(assignSemVal).then(renderAssignments, function () {});
   });
   $('assignFilter').addEventListener('change', function () {
     assignFilterVal = $('assignFilter').value;
@@ -1857,20 +1811,19 @@
   /* ================= Profile ================= */
   /* Profile: renders EVERY field the student API returns, grouped
    * into sections. Read-only display only — no photo/bank/portfolio
-   * editing or upload UI. Missing/empty values show a dash; nothing
-   * is invented. In demo the bank/portfolio sections show empty
-   * states (the demo profile has no bank or portfolio data). */
+   * editing or upload UI. Missing/empty values show a dash or an
+   * empty state; nothing is invented. */
   function renderProfile() {
     var p = D.PROFILE;
     var av = $('profileAvatar');
-    if (liveMode && livePhotoUrl) {
+    if (signedIn && livePhotoUrl) {
       av.innerHTML = '<img src="' + esc(livePhotoUrl) + '" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;display:block;">';
     } else {
       av.textContent = initials(displayName);
-      if (liveMode) loadLivePhoto();
+      if (signedIn) loadLivePhoto();
     }
-    $('profileName').textContent = displayName;
-    $('profileSub').textContent = p.course + ' · ' + displaySemester() + ' · Roll ' + p.roll;
+    $('profileName').textContent = displayName || 'Student';
+    $('profileSub').textContent = p.course + ' · ' + displaySemester() + (p.roll ? ' · Roll ' + p.roll : '');
 
     var dash = function (v) {
       return (v === null || v === undefined || v === '') ? '–' : esc(String(v));
@@ -1958,7 +1911,7 @@
     html += sec('Attendance summary');
     var att = p.attendanceSummary || {};
     if (att.total_classes === undefined && att.classes_attended === undefined && att.percentage === undefined) {
-      html += emptyNote(liveMode ? 'No attendance summary returned by the student API.' : 'No attendance summary in demo.');
+      html += emptyNote('No attendance summary returned by the student API.');
     } else {
       html += kv('Total classes', dash(att.total_classes));
       html += kv('Classes attended', dash(att.classes_attended));
@@ -1970,7 +1923,7 @@
     html += sec('Bank details');
     var bank = p.bankDetails;
     if (!bank || Object.keys(bank).length === 0) {
-      html += emptyNote(liveMode ? 'No bank details returned by the student API.' : 'No bank details in demo.');
+      html += emptyNote('No bank details returned by the student API.');
     } else {
       html += kv('Application status', dash(bank.application_status));
       html += kv('NRE account details', scalarList(bank.nre_account_details));
@@ -1983,7 +1936,7 @@
     var pf = p.portfolio || {};
     var hasPf = pf && (Object.keys(pf).length > 0);
     if (!hasPf) {
-      html += emptyNote(liveMode ? 'No portfolio returned by the student API.' : 'No portfolio sections in demo.');
+      html += emptyNote('No portfolio returned by the student API.');
     } else {
       html += kv('Can edit', yesNo(pf.can_edit));
       html += kv('Years', (pf.years && pf.years.length) ? esc(pf.years.join(', ')) : '–');
@@ -2021,7 +1974,7 @@
     var feats = p.features || {};
     var featKeys = Object.keys(feats);
     if (!featKeys.length) {
-      html += emptyNote(liveMode ? 'No feature flags returned by the student API.' : 'No feature flags in demo.');
+      html += emptyNote('No feature flags returned by the student API.');
     } else {
       var featLabels = {
         photo_update_enabled: 'Photo update', profile_update_enabled: 'Profile update',
@@ -2058,20 +2011,9 @@
     switchTab(currentTab);
   }
 
-  /* ---- boot: live copy + session resume ---- */
-  if (LIVE_ENABLED) {
-    $('loginPass').placeholder = 'Your CEV Etlab password';
-    var submitBtn = $('loginForm').querySelector('button[type="submit"]');
-    if (submitBtn) {
-      var submitLabel = submitBtn.querySelector('.btn-label');
-      if (submitLabel) submitLabel.textContent = 'Sign in';
-      else submitBtn.textContent = 'Sign in';
-    }
-  }
-
+  /* ---- boot: session resume ---- */
   try {
-    var savedToken = LIVE_ENABLED ? sessionStorage.getItem(LIVE_TOKEN_KEY) : null;
-    var saved = sessionStorage.getItem(SESSION_KEY);
+    var savedToken = sessionStorage.getItem(LIVE_TOKEN_KEY);
     if (savedToken) {
       liveToken = savedToken;
       loadLiveData().then(function () {
@@ -2080,7 +2022,8 @@
         liveToken = null;
         try { sessionStorage.removeItem(LIVE_TOKEN_KEY); } catch (e) {}
         if (err && err.status === 401) showLoginError('Session expired. Please sign in again.');
+        else showLoginError('Could not reach the server. Check your connection and try again.');
       });
-    } else if (saved) { displayName = saved; showApp(); }
+    }
   } catch (e) { /* session storage unavailable: stay on login */ }
 })();
