@@ -636,20 +636,28 @@
   function loadLiveDataRest() {
     var now = new Date();
     var thisMonth = monthKeyOf(now.getFullYear(), now.getMonth());
-    /* Profile, attendance and results are essential: a failure there
-     * fails the sign-in. Monthly and timetable are month-dependent
-     * and may legitimately be empty, so they are fetched with a
-     * null-on-failure — a failure only means that section shows an
-     * empty state. (liveFetch + catch, not safeLiveFetch: signedIn
-     * is still false at this point, so safeLiveFetch would refuse
-     * and monthly/timetable would never load on sign-in.) */
+    /* Profile, attendance and results are each null-on-failure: one
+     * section being forbidden/unavailable for this student (e.g. an
+     * upstream 403) must not kill an otherwise valid sign-in — that
+     * section just shows its empty state. Sign-in only fails when
+     * ALL THREE essential loads fail, which means the session token
+     * itself is being rejected. Monthly and timetable are likewise
+     * null-on-failure. (liveFetch + catch, not safeLiveFetch:
+     * signedIn is still false at this point, so safeLiveFetch would
+     * refuse and nothing would load on sign-in.) */
     return Promise.all([
-      liveFetch('/api/profile'),
-      liveFetch('/api/attendance?sem=' + attSem),
+      liveFetch('/api/profile').catch(function () { return null; }),
+      liveFetch('/api/attendance?sem=' + attSem).catch(function () { return null; }),
       liveFetch('/api/monthly').catch(function () { return null; }),
       liveFetch('/api/timetable?month=' + thisMonth).catch(function () { return null; }),
-      liveFetch('/api/results?sem=' + resSemVal)
+      liveFetch('/api/results?sem=' + resSemVal).catch(function () { return null; })
     ]).then(function (parts) {
+      if (!parts[0] && !parts[1] && !parts[4]) {
+        var expired = new Error('Session expired. Please sign in again.');
+        expired.code = 'SESSION_EXPIRED';
+        expired.status = 401;
+        throw expired;
+      }
       D = buildLiveData(parts[0], parts[1], parts[2], parts[4]);
       if (parts[3]) liveTtMonths[thisMonth] = parts[3];
       displayName = D.PROFILE.name || displayName;
