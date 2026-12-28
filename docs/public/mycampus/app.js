@@ -429,6 +429,70 @@
     else btn.textContent = text;
   }
 
+  /* ---- debug diagnostics (?debug=1) ----
+   * Shape-only route log for self-testing: path, HTTP status,
+   * error code, and for success the response SHAPE (top-level
+   * keys with type/count, first-item field names). Never values:
+   * no names, roll numbers, tokens or credentials are recorded,
+   * so a screenshot of the panel is safe to share. Normal mode
+   * (no ?debug=1) records and renders nothing. */
+  var DEBUG = /[?&]debug=1(?:&|$)/.test(window.location.search || '');
+  var debugLines = [];
+  var debugPanel = null;
+  function debugPath(path) {
+    var parts = String(path).split('?');
+    if (!parts[1]) return parts[0];
+    var keep = parts[1].split('&').filter(function (kv) {
+      return /^(sem|month)=/.test(kv);
+    });
+    return keep.length ? parts[0] + '?' + keep.join('&') : parts[0];
+  }
+  function debugShape(data) {
+    if (data === null || data === undefined) return 'null';
+    if (Array.isArray(data)) return 'array[' + data.length + ']';
+    if (typeof data !== 'object') return typeof data;
+    var bits = Object.keys(data).map(function (k) {
+      var v = data[k];
+      if (Array.isArray(v)) {
+        var first = v.length && v[0] && typeof v[0] === 'object' && !Array.isArray(v[0])
+          ? ' itemKeys:' + Object.keys(v[0]).join(',') : '';
+        return k + '[' + v.length + ']' + first;
+      }
+      if (v && typeof v === 'object') {
+        return k + '{' + Object.keys(v).join(',') + '}';
+      }
+      return k + ':' + (v === null ? 'null' : typeof v);
+    });
+    return bits.length ? bits.join(' ') : '(empty object)';
+  }
+  function debugLog(line) {
+    if (!DEBUG) return;
+    debugLines.push(line);
+    if (debugLines.length > 80) debugLines.shift();
+    if (!debugPanel && document.body) {
+      debugPanel = document.createElement('pre');
+      debugPanel.id = 'mycampusDebugPanel';
+      debugPanel.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;' +
+        'max-height:45vh;overflow:auto;margin:0;padding:10px 12px;' +
+        'background:rgba(0,0,0,.92);color:#7CFC9A;font:11px/1.5 monospace;' +
+        'white-space:pre-wrap;word-break:break-word;';
+      document.body.appendChild(debugPanel);
+    }
+    if (debugPanel) {
+      debugPanel.textContent = 'MyCampus debug (shape only, no personal data)\n' +
+        debugLines.join('\n');
+      debugPanel.scrollTop = debugPanel.scrollHeight;
+    }
+  }
+  if (DEBUG) {
+    debugLog('debug on, worker ' + WORKER_URL);
+    if (!debugPanel) {
+      document.addEventListener('DOMContentLoaded', function () {
+        debugLog('ready, sign in to record routes');
+      });
+    }
+  }
+
   function liveFetch(path, opts) {
     opts = opts || {};
     var headers = { 'Content-Type': 'application/json' };
@@ -440,6 +504,8 @@
     }).then(function (res) {
       return res.json().catch(function () { return {}; }).then(function (data) {
         if (!res.ok) {
+          debugLog(debugPath(path) + ' -> ' + res.status + ' ' +
+            ((data && (data.error || data.message)) || 'Request failed.'));
           var err = new Error((data && data.error) || 'Request failed.');
           err.status = res.status;
           /* The Worker returns SESSION_EXPIRED when the student API
@@ -448,8 +514,13 @@
           if (data && data.error) err.code = data.error;
           throw err;
         }
+        debugLog(debugPath(path) + ' -> ' + res.status + ' ' + debugShape(data));
         return data;
       });
+    }, function (netErr) {
+      debugLog(debugPath(path) + ' -> network error ' +
+        ((netErr && netErr.message) || 'failed'));
+      throw netErr;
     });
   }
 
