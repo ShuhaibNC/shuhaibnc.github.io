@@ -422,6 +422,40 @@
     else { el.textContent = ''; el.classList.add('hidden'); }
   }
 
+  /* Small centered error dialog for BLOCKING errors (password change
+   * required, pending survey, session expired / sign-in failure).
+   * One dialog per condition per sign-in: failed routes never spam
+   * it. Dismiss with OK, backdrop click, or Escape. */
+  var errorDialogShown = {};
+  function showErrorDialog(key, title, msg) {
+    if (errorDialogShown[key]) return;
+    errorDialogShown[key] = true;
+    var overlay = $('errorDialog');
+    if (!overlay) return;
+    $('errorDialogTitle').textContent = title;
+    $('errorDialogMsg').textContent = msg;
+    overlay.classList.remove('hidden');
+    var ok = $('errorDialogOk');
+    if (ok) ok.focus();
+  }
+  function hideErrorDialog() {
+    var overlay = $('errorDialog');
+    if (overlay) overlay.classList.add('hidden');
+  }
+  (function wireErrorDialog() {
+    var overlay = $('errorDialog');
+    if (!overlay) return;
+    $('errorDialogOk').addEventListener('click', hideErrorDialog);
+    overlay.addEventListener('click', function (e) {
+      if (e.target === overlay) hideErrorDialog();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') hideErrorDialog();
+    });
+  })();
+  var PASSWORD_BLOCK_MSG = 'Etlab is blocking attendance, results and other data because your account still uses its default password. Change your password in the official Etlab app or portal, then sign in here again.';
+  var SURVEY_BLOCK_MSG = 'Your data is blocked until you complete the pending survey in the official Etlab app or portal. Complete it there, then sign in here again.';
+
   function setLoginBusy(busy) {
     var btn = $('loginForm').querySelector('button[type="submit"]');
     if (!btn) return;
@@ -824,6 +858,9 @@
         throw expired;
       }
       D = buildLiveData(parts[0], parts[1], parts[2], parts[4]);
+      if (surveyBlockActive(D.PROFILE.pendingSurveyBlock)) {
+        showErrorDialog('survey', 'Error: pending survey in Etlab', SURVEY_BLOCK_MSG);
+      }
       if (parts[3]) liveTtMonths[thisMonth] = parts[3];
       displayName = D.PROFILE.name || displayName;
       signedIn = true;
@@ -895,6 +932,7 @@
 
   function enterLive(username, password) {
     showLoginError('');
+    errorDialogShown = {};
     setLoginBusy(true);
     liveFetch('/api/login', { method: 'POST', body: { username: username, password: password } })
       .then(function (data) {
@@ -919,6 +957,11 @@
         setLoginBusy(false);
         showApp();
         window.scrollTo(0, 0);
+        /* Blocking error first, not empty data screens. */
+        if (mustChangePassword) {
+          showErrorDialog('password', 'Error: password change required in Etlab',
+            PASSWORD_BLOCK_MSG);
+        }
       })
       .catch(function (err) {
         liveToken = null;
@@ -932,9 +975,11 @@
           signOutToLogin('Session expired. Please sign in again.');
           return;
         }
-        showLoginError(err.status === 401
+        var failMsg = err.status === 401
           ? 'Invalid username or password. Check for typos.'
-          : 'Could not reach the server. Check your connection and try again.');
+          : 'Could not reach the server. Check your connection and try again.';
+        showLoginError(failMsg);
+        showErrorDialog('signin', 'Error: sign-in failed', failMsg);
       });
   }
 
@@ -982,7 +1027,10 @@
     displayName = '';
     try { sessionStorage.removeItem(LIVE_TOKEN_KEY); } catch (e) {}
     showLogin();
-    if (msg) showLoginError(msg);
+    if (msg) {
+      showLoginError(msg);
+      showErrorDialog('session', 'Error: session expired', msg);
+    }
     window.scrollTo(0, 0);
   }
 
@@ -1155,7 +1203,7 @@
       passwordBox.innerHTML = mustChangePassword
         ? '<div class="card survey-error" role="alert"><h2>Error: password change required in Etlab' +
           '<span class="flag-low">Action needed</span></h2>' +
-          '<p class="card-sub">Etlab is blocking attendance, results and other data because your account still uses its default password. Change your password in the official Etlab app or portal, then sign in here again.</p></div>'
+          '<p class="card-sub">' + PASSWORD_BLOCK_MSG + '</p></div>'
         : '';
     }
     var surveyBox = $('surveyBlockNotice');
@@ -1163,7 +1211,7 @@
       surveyBox.innerHTML = surveyBlockActive(D.PROFILE.pendingSurveyBlock)
         ? '<div class="card survey-error" role="alert"><h2>Error: pending survey in Etlab' +
           '<span class="flag-low">Action needed</span></h2>' +
-          '<p class="card-sub">Your data is blocked until you complete the pending survey in the official Etlab app or portal. Complete it there, then sign in here again.</p></div>'
+          '<p class="card-sub">' + SURVEY_BLOCK_MSG + '</p></div>'
         : '';
     }
     var now = new Date();
