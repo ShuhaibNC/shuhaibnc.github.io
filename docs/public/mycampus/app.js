@@ -162,6 +162,11 @@
   var liveSemesters = null;
   var liveSemId = null;
   var liveSemName = '';
+  /* Etlab blocks every data route (403) while the account still uses
+   * its default password; login succeeds and profile loads, so the
+   * flag from the login response is the only signal. Unknown on
+   * session resume, hence default false. */
+  var mustChangePassword = false;
 
   /* Live timetable cache: monthKey ('YYYY-MM') -> the Worker's
    * /api/timetable response {month, days: {date: [entries]}}. The
@@ -497,7 +502,8 @@
     if (!DEBUG || !data || typeof data !== 'object') return;
     if (path === '/api/login') {
       debugLog('login sem_id=' + debugSafeValue(data.sem_id) +
-        ' sem_name=' + debugSafeValue(data.sem_name || ''));
+        ' sem_name=' + debugSafeValue(data.sem_name || '') +
+        ' must_change_password=' + !!data.must_change_password);
       /* Upstream login shape from the Worker: keys/types/presence
        * only, never token values. Tells whether Etlab sent both
        * token and access_token and whether they differ. */
@@ -893,6 +899,7 @@
     liveFetch('/api/login', { method: 'POST', body: { username: username, password: password } })
       .then(function (data) {
         liveToken = data.token;
+        mustChangePassword = !!data.must_change_password;
         try { sessionStorage.setItem(LIVE_TOKEN_KEY, liveToken); } catch (e) {}
         /* The login response carries the student's semester: use it
          * for every semester picker instead of the default 3. The
@@ -967,6 +974,7 @@
     liveSemesters = null;
     liveSemId = null;
     liveSemName = '';
+    mustChangePassword = false;
     liveTtMonths = {};
     ttFetchState = {};
     ttWeekMonday = mondayOf(new Date());
@@ -1140,6 +1148,16 @@
   function renderHome() {
     /* Etlab can allow profile but 403 every data route while a
      * survey is pending. Say so plainly instead of empty sections. */
+    /* Same 403-everywhere symptom when the account still uses its
+     * default password: Etlab flags must_change_password at login. */
+    var passwordBox = $('passwordBlockNotice');
+    if (passwordBox) {
+      passwordBox.innerHTML = mustChangePassword
+        ? '<div class="card survey-error" role="alert"><h2>Error: password change required in Etlab' +
+          '<span class="flag-low">Action needed</span></h2>' +
+          '<p class="card-sub">Etlab is blocking attendance, results and other data because your account still uses its default password. Change your password in the official Etlab app or portal, then sign in here again.</p></div>'
+        : '';
+    }
     var surveyBox = $('surveyBlockNotice');
     if (surveyBox) {
       surveyBox.innerHTML = surveyBlockActive(D.PROFILE.pendingSurveyBlock)
