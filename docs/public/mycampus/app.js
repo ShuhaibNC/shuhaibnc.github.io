@@ -432,8 +432,10 @@
   /* ---- debug diagnostics (?debug=1) ----
    * Shape-only route log for self-testing: path, HTTP status,
    * error code, and for success the response SHAPE (top-level
-   * keys with type/count, first-item field names). Never values:
-   * no names, roll numbers, tokens or credentials are recorded,
+   * keys with type/count, first-item field names), plus safe
+   * non-personal values on login/profile (semester id, status,
+   * survey-block and feature flags). No names, roll numbers,
+   * tokens or credentials are ever recorded,
    * so a screenshot of the panel is safe to share. Normal mode
    * (no ?debug=1) records and renders nothing. */
   var DEBUG = /[?&]debug=1(?:&|$)/.test(window.location.search || '');
@@ -464,6 +466,52 @@
       return k + ':' + (v === null ? 'null' : typeof v);
     });
     return bits.length ? bits.join(' ') : '(empty object)';
+  }
+  /* Safe non-personal values for the two routes that decide whether
+   * data loads: semester record ids, status, survey-block and
+   * feature flags. Personal fields are never logged. */
+  function debugSafeValue(v, depth) {
+    depth = depth || 0;
+    if (v === null || v === undefined) return 'null';
+    if (typeof v === 'boolean' || typeof v === 'number') return String(v);
+    if (typeof v === 'string') return JSON.stringify(v.slice(0, 40));
+    if (Array.isArray(v)) {
+      if (!v.length) return '[]';
+      if (depth >= 2) return '[' + v.length + ']';
+      return '[' + v.slice(0, 3).map(function (it) {
+        return debugSafeValue(it, depth + 1);
+      }).join(',') + (v.length > 3 ? ',+' + (v.length - 3) : '') + ']';
+    }
+    if (typeof v === 'object') {
+      if (depth >= 2) return '{' + Object.keys(v).join(',') + '}';
+      var bits = Object.keys(v).filter(function (k) {
+        return !/name|roll|email|phone|dob|admission|register|student_id|url|photo|bank/i.test(k);
+      }).slice(0, 12).map(function (k) {
+        return k + '=' + debugSafeValue(v[k], depth + 1);
+      });
+      return '{' + bits.join(' ') + '}';
+    }
+    return typeof v;
+  }
+  function debugExtra(path, data) {
+    if (!DEBUG || !data || typeof data !== 'object') return;
+    if (path === '/api/login') {
+      debugLog('login sem_id=' + debugSafeValue(data.sem_id) +
+        ' sem_name=' + debugSafeValue(data.sem_name || ''));
+    } else if (path === '/api/profile' && data.profile_details) {
+      var pd = data.profile_details;
+      var feats = pd.features && typeof pd.features === 'object'
+        ? Object.keys(pd.features).map(function (k) {
+            var fv = pd.features[k];
+            return k + '=' + (typeof fv === 'boolean' ? String(fv) : typeof fv);
+          }).join(' ')
+        : debugSafeValue(pd.features);
+      debugLog('profile sem_id=' + debugSafeValue(pd.sem_id) +
+        ' curnt_sem=' + debugSafeValue(pd.curnt_sem) +
+        ' status=' + debugSafeValue(pd.status) +
+        ' pending_survey_block=' + debugSafeValue(pd.pending_survey_block).slice(0, 300) +
+        ' features={' + feats + '}');
+    }
   }
   function debugLog(line) {
     if (!DEBUG) return;
@@ -515,6 +563,7 @@
           throw err;
         }
         debugLog(debugPath(path) + ' -> ' + res.status + ' ' + debugShape(data));
+        debugExtra(path, data);
         return data;
       });
     }, function (netErr) {
@@ -700,11 +749,34 @@
         examSemVal = attSem;
         assignSemVal = attSem;
       }
-      return loadLiveDataRest();
+      if (liveSemId !== null && liveSemId !== undefined && liveSemId !== '') {
+        return loadLiveDataRest();
+      }
+      /* Semester still unknown (session resume, or login/semesterlist
+       * gave none, e.g. semesterlist itself 403s): profile is the one
+       * route Etlab still answers, and profile_details.sem_id is the
+       * student's current semester record id. Use it instead of the
+       * default sem 3, and pass the response through so profile is
+       * not fetched twice. */
+      return liveFetch('/api/profile').catch(function () { return null; })
+        .then(function (profileRes) {
+          var pd = (profileRes && profileRes.profile_details) || {};
+          if (pd.sem_id !== undefined && pd.sem_id !== null && pd.sem_id !== '') {
+            liveSemId = pd.sem_id;
+            attSem = coerceSem(liveSemId);
+            resSemVal = attSem;
+            examSemVal = attSem;
+            assignSemVal = attSem;
+            if (!liveSemesters || !liveSemesters.length) {
+              liveSemesters = [{ id: liveSemId, name: liveSemName || '' }];
+            }
+          }
+          return loadLiveDataRest(profileRes);
+        });
     });
   }
 
-  function loadLiveDataRest() {
+  function loadLiveDataRest(prefetchedProfile) {
     var now = new Date();
     var thisMonth = monthKeyOf(now.getFullYear(), now.getMonth());
     /* Profile, attendance and results are each null-on-failure: one
@@ -717,7 +789,9 @@
      * signedIn is still false at this point, so safeLiveFetch would
      * refuse and nothing would load on sign-in.) */
     return Promise.all([
-      liveFetch('/api/profile').catch(function () { return null; }),
+      prefetchedProfile
+        ? Promise.resolve(prefetchedProfile)
+        : liveFetch('/api/profile').catch(function () { return null; }),
       liveFetch('/api/attendance?sem=' + attSem).catch(function () { return null; }),
       liveFetch('/api/monthly').catch(function () { return null; }),
       liveFetch('/api/timetable?month=' + thisMonth).catch(function () { return null; }),
@@ -1036,7 +1110,27 @@
     return a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
   }
 
+  function surveyBlockActive(block) {
+    if (!block || typeof block !== 'object') return false;
+    return Object.keys(block).some(function (k) {
+      var v = block[k];
+      if (Array.isArray(v)) return v.length > 0;
+      if (v && typeof v === 'object') return surveyBlockActive(v);
+      return !!v;
+    });
+  }
+
   function renderHome() {
+    /* Etlab can allow profile but 403 every data route while a
+     * survey is pending. Say so plainly instead of empty sections. */
+    var surveyBox = $('surveyBlockNotice');
+    if (surveyBox) {
+      surveyBox.innerHTML = surveyBlockActive(D.PROFILE.pendingSurveyBlock)
+        ? '<div class="card"><h2>Pending survey blocking your data' +
+          '<span class="flag-low">Action needed</span></h2>' +
+          '<p class="card-sub">Etlab is blocking attendance, results and other data until you complete the pending survey in the official Etlab app or portal. Complete it there, then sign in here again.</p></div>'
+        : '';
+    }
     var now = new Date();
     var h = now.getHours();
     var greet = h < 12 ? 'Good morning' : (h < 17 ? 'Good afternoon' : 'Good evening');
