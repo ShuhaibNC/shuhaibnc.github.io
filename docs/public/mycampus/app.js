@@ -498,6 +498,20 @@
     if (path === '/api/login') {
       debugLog('login sem_id=' + debugSafeValue(data.sem_id) +
         ' sem_name=' + debugSafeValue(data.sem_name || ''));
+      /* Upstream login shape from the Worker: keys/types/presence
+       * only, never token values. Tells whether Etlab sent both
+       * token and access_token and whether they differ. */
+      var sh = data.api_shape;
+      if (sh && typeof sh === 'object') {
+        debugLog('login api_shape keys=[' + (sh.loginKeys || []).join(',') + ']' +
+          ' dataKeys=[' + (sh.dataKeys || []).join(',') + ']' +
+          ' hasToken=' + sh.hasToken + ' hasAccessToken=' + sh.hasAccessToken +
+          ' tokenType=' + sh.tokenType + ' accessTokenType=' + sh.accessTokenType +
+          ' tokensEqual=' + sh.tokensEqual +
+          ' sessionHeaderPresent=' + sh.sessionHeaderPresent);
+      } else {
+        debugLog('login api_shape missing (old Worker?)');
+      }
     } else if (path === '/api/profile' && data.profile_details) {
       var pd = data.profile_details;
       var feats = pd.features && typeof pd.features === 'object'
@@ -1112,6 +1126,9 @@
 
   function surveyBlockActive(block) {
     if (!block || typeof block !== 'object') return false;
+    /* Etlab's explicit flag wins: active=false (count=0) means no
+     * block, even if other keys are present. */
+    if ('active' in block) return !!block.active;
     return Object.keys(block).some(function (k) {
       var v = block[k];
       if (Array.isArray(v)) return v.length > 0;
@@ -1126,9 +1143,9 @@
     var surveyBox = $('surveyBlockNotice');
     if (surveyBox) {
       surveyBox.innerHTML = surveyBlockActive(D.PROFILE.pendingSurveyBlock)
-        ? '<div class="card"><h2>Pending survey blocking your data' +
+        ? '<div class="card survey-error" role="alert"><h2>Error: pending survey in Etlab' +
           '<span class="flag-low">Action needed</span></h2>' +
-          '<p class="card-sub">Etlab is blocking attendance, results and other data until you complete the pending survey in the official Etlab app or portal. Complete it there, then sign in here again.</p></div>'
+          '<p class="card-sub">Your data is blocked until you complete the pending survey in the official Etlab app or portal. Complete it there, then sign in here again.</p></div>'
         : '';
     }
     var now = new Date();
