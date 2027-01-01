@@ -10,7 +10,8 @@ hero:
   actions:
     - theme: brand
       text: About
-      link: /about
+      link: https://www.shnc.workers.dev/0:/README.md?view=1
+      target: "_blank"
     - theme: alt
       text: Portfolio
       link: /portfolio
